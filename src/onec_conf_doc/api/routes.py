@@ -40,6 +40,7 @@ from onec_conf_doc.config import (
     embeddings_settings_public,
     save_config,
 )
+from onec_conf_doc.config_names import match_configuration_name
 from onec_conf_doc.export_detect import (
     configuration_matches_expected,
     detect_export_configuration,
@@ -49,10 +50,13 @@ from onec_conf_doc.export_slot import (
     ExportSlotError,
     ensure_export_slot,
     export_dir_for,
+    find_configurations_linked_to_path,
     is_reserved_slot_name,
     slot_export_linked,
     slot_export_root,
     slot_has_export,
+    slot_import_source_ok,
+    slot_import_source_path,
     validate_slot_name,
 )
 from onec_conf_doc.metadata.odata import build_odata_fields_payload
@@ -138,6 +142,14 @@ def _slot_status(config: AppConfig, name: str) -> str:
     return "invalid"
 
 
+def _import_path_warnings(config: AppConfig, source: str, slot_name: str) -> list[str]:
+    others = [n for n in find_configurations_linked_to_path(config, source) if n != slot_name]
+    if not others:
+        return []
+    joined = ", ".join(others)
+    return [f"Путь уже привязан к конфигурациям: {joined}"]
+
+
 def _configuration_summary(
     config: AppConfig,
     pipeline: Pipeline,
@@ -154,6 +166,8 @@ def _configuration_summary(
     has_export = slot_has_export(config, name)
     slot_status = _slot_status(config, name)
     export_linked = slot_export_linked(config, name)
+    import_source_path = slot_import_source_path(config, name)
+    import_source_ok = slot_import_source_ok(config, name)
     embedding_status = _embedding_index_status(config, name) if in_database else "missing"
     return {
         "name": name,
@@ -163,6 +177,8 @@ def _configuration_summary(
         "export_slot_path": slot_path,
         "has_export": has_export,
         "export_linked": export_linked,
+        "import_source_path": import_source_path,
+        "import_source_ok": import_source_ok,
         "slot_status": slot_status,
         "in_database": in_database,
         "indexed_at": indexed_at or None,
@@ -270,6 +286,30 @@ def create_router() -> APIRouter:
             "records": [r.to_dict() for r in records],
             "last_id": handler.last_id,
         }
+
+    @router.get("/import-roots")
+    def get_import_roots(request: Request) -> dict[str, Any]:
+        config = get_config(request)
+        roots = [str(r) for r in config.resolved_import_roots()]
+        return {"import_roots": roots}
+
+    @router.get("/configurations/name-hint")
+    def configuration_name_hint(
+        request: Request,
+        name: str = Query(..., min_length=1),
+    ) -> dict[str, Any]:
+        pipeline = get_pipeline(request)
+        candidates = [c.name for c in pipeline.indexer.list_configurations()]
+        matched = match_configuration_name(name, candidates)
+        if matched and matched != name:
+            return {
+                "similar_to": matched,
+                "message": (
+                    f"Похоже на существующую конфигурацию «{matched}». "
+                    "Убедитесь, что имя указано верно."
+                ),
+            }
+        return {}
 
     @router.get("/configurations")
     def list_configurations(request: Request) -> list[dict[str, Any]]:
@@ -443,7 +483,10 @@ def create_router() -> APIRouter:
             upload = file
             assert upload is not None
             if not upload.filename or not upload.filename.lower().endswith(".zip"):
-                raise HTTPException(status_code=400, detail="Only .zip files are supported")
+                raise HTTPException(
+                    status_code=400,
+                    detail="Поддерживаются только файлы .zip",
+                )
             with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
                 tmp_path = Path(tmp.name)
                 tmp.write(await upload.read())
@@ -455,7 +498,10 @@ def create_router() -> APIRouter:
                 upload = file
                 assert upload is not None
                 if not upload.filename or not upload.filename.lower().endswith(".zip"):
-                    raise HTTPException(status_code=400, detail="Only .zip files are supported")
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Поддерживаются только файлы .zip",
+                    )
                 with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
                     tmp_path = Path(tmp.name)
                     tmp.write(await upload.read())
@@ -508,7 +554,12 @@ def create_router() -> APIRouter:
                 Path(body.source),
                 mirror=body.mirror,
             )
-            return {"job_id": job.id, "status": JobStatus.PENDING.value, "name": slot_name}
+            return {
+                "job_id": job.id,
+                "status": JobStatus.PENDING.value,
+                "name": slot_name,
+                "warnings": _import_path_warnings(config, body.source, slot_name),
+            }
 
         try:
             export_root = import_path_to_configuration_slot(
@@ -530,6 +581,7 @@ def create_router() -> APIRouter:
             "detected_name": detected.name,
             "synonym": detected.synonym,
             "version": detected.version,
+            "warnings": _import_path_warnings(config, body.source, slot_name),
         }
 
     @router.post("/configurations/{name}/detect")

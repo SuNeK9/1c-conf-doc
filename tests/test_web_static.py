@@ -38,6 +38,13 @@ def test_static_and_index_page(tmp_path) -> None:
     assert "btn-new-configuration" in index.text
     assert "configs-filter" in index.text
     assert "configs-help" in index.text
+    assert "configs-empty-onboarding" in index.text
+    assert "configuration-data-flow" in index.text
+    assert "mcp-setup-block" in index.text
+    assert "Данные обновлены" in index.text
+    assert "loadImportRoots" in js.text
+    assert "updateDataFlow" in js.text
+    assert "renderMcpSetupBlock" in js.text
     assert "Обновить из файлов" in index.text
     assert "Пропустить семантический поиск" in index.text
     assert "Полное обновление семантического поиска (force)" in index.text

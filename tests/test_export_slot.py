@@ -23,6 +23,8 @@ from onec_conf_doc.export_slot import (
     slot_export_linked,
     slot_export_root,
     slot_has_export,
+    slot_import_source_ok,
+    slot_import_source_path,
     validate_slot_name,
 )
 from onec_conf_doc.rag.pipeline import Pipeline
@@ -332,3 +334,84 @@ def test_delete_export_slot_only(tmp_path: Path) -> None:
     sync = client.delete("/configurations/LeftoverSlot")
     assert sync.status_code == 200
     assert not left.exists()
+
+
+def test_import_source_fields(tmp_path: Path) -> None:
+    cfg = AppConfig(source=FIXTURES, output=tmp_path / "output")
+    roots = [FIXTURES.parent.resolve()]
+    assert slot_import_source_path(cfg, CONFIG_NAME) is None
+    assert slot_import_source_ok(cfg, CONFIG_NAME) is None
+
+    import_path_to_slot(cfg, CONFIG_NAME, FIXTURES, allowed_roots=roots)
+    assert slot_import_source_path(cfg, CONFIG_NAME) == str(FIXTURES.resolve())
+    assert slot_import_source_ok(cfg, CONFIG_NAME) is True
+
+    app = create_app(cfg)
+    client = TestClient(app)
+    card = client.get(f"/configurations/{CONFIG_NAME}").json()
+    assert card["import_source_path"] == str(FIXTURES.resolve())
+    assert card["import_source_ok"] is True
+    assert card["export_linked"] is True
+
+
+def test_import_source_broken_link(tmp_path: Path) -> None:
+    cfg = AppConfig(source=FIXTURES, output=tmp_path / "output")
+    slot = ensure_export_slot(cfg, CONFIG_NAME)
+    (slot / ".import_source").write_text("/nonexistent/path/export", encoding="utf-8")
+
+    assert slot_import_source_path(cfg, CONFIG_NAME) == "/nonexistent/path/export"
+    assert slot_import_source_ok(cfg, CONFIG_NAME) is False
+    assert not slot_has_export(cfg, CONFIG_NAME)
+
+    app = create_app(cfg)
+    client = TestClient(app)
+    card = client.get(f"/configurations/{CONFIG_NAME}").json()
+    assert card["import_source_ok"] is False
+    assert card["has_export"] is False
+
+
+def test_duplicate_path_link_warning(tmp_path: Path) -> None:
+    cfg = AppConfig(source=FIXTURES, output=tmp_path / "output", import_roots=[FIXTURES.parent])
+    roots = [FIXTURES.parent.resolve()]
+    import_path_to_slot(cfg, CONFIG_NAME, FIXTURES, allowed_roots=roots)
+
+    from onec_conf_doc.export_slot import find_configurations_linked_to_path
+
+    linked = find_configurations_linked_to_path(cfg, str(FIXTURES))
+    assert CONFIG_NAME in linked
+
+    app = create_app(cfg)
+    client = TestClient(app)
+    client.post("/configurations", json={"name": "OtherConfig"})
+    resp = client.post(
+        "/configurations/OtherConfig/import-path?async_job=true",
+        json={"source": str(FIXTURES)},
+    )
+    assert resp.status_code == 200
+    warnings = resp.json().get("warnings") or []
+    assert any(CONFIG_NAME in w for w in warnings)
+
+
+def test_configuration_name_hint(tmp_path: Path) -> None:
+    cfg = AppConfig(source=FIXTURES, output=tmp_path / "output")
+    app = create_app(cfg)
+    client = TestClient(app)
+    client.post("/reindex", json={"skip_embeddings": True})
+
+    resp = client.get("/configurations/name-hint", params={"name": CONFIG_NAME})
+    assert resp.status_code == 200
+    assert resp.json() == {}
+
+
+def test_import_roots_endpoint(tmp_path: Path) -> None:
+    roots = [FIXTURES.parent.resolve(), tmp_path.resolve()]
+    cfg = AppConfig(source=FIXTURES, output=tmp_path / "output", import_roots=roots)
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    resp = client.get("/import-roots")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "import_roots" in body
+    assert str(FIXTURES.parent.resolve()) in body["import_roots"]
+    assert str(tmp_path.resolve()) in body["import_roots"]

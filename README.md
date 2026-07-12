@@ -22,9 +22,9 @@ docker compose up -d
 
 Индексация через **веб-UI** (`http://localhost:8050/` → «Конфигурации»):
 
-1. **«+ Новая»** — импорт выгрузки в слот `output/exports/{Имя}/` (ZIP или привязка пути `/data/export`).
-2. **«Обновить»** — парсинг XML и чанки (без эмбеддингов).
-3. **«Переиндексировать»** — эмбеддинги и FAISS.
+1. **«+ Новая»** — импорт выгрузки в хранилище `output/exports/{Имя}/` (ZIP или привязка пути `/data/export`).
+2. На странице **Управление**: **«Обновить метаданные»** — парсинг XML и чанки (без эмбеддингов).
+3. **«Переиндексировать»** или **«Полная индексация»** — эмбеддинги и FAISS.
 
 Подробно: [docs/CONFIGURATION_SLOTS.md](docs/CONFIGURATION_SLOTS.md).
 
@@ -36,7 +36,7 @@ docker compose run --rm conf-doc index
 
 Проверка: `http://localhost:8050/health` (Docker). Локальная отладка: `conf-doc serve` на порту **8000**.
 
-**Веб-интерфейс:** `http://localhost:8050/` (Docker) или `http://localhost:8000/` (локально) — статус сервера, конфигурации (слоты, мастер «+ Новая», кнопки **Обновить** / **Переиндексировать**), семантический поиск, логи. Не открывайте порт наружу без reverse proxy и аутентификации.
+**Веб-интерфейс:** `http://localhost:8050/` (Docker) или `http://localhost:8000/` (локально) — статус сервера, конфигурации (таблица + **Управление** на странице `/configuration/{Имя}`), семантический поиск, задачи. Не открывайте порт наружу без reverse proxy и аутентификации.
 
 Локально без Docker: `pip install -e ".[embeddings]"`, `conf-doc index`, `conf-doc serve`.
 
@@ -62,7 +62,7 @@ pip install -e ".[embeddings,mcp]"
 - Парсинг выгрузки конфигуратора: справочники, документы, перечисления, регистры и др.
 - Семантический поиск (эмбеддинги + FAISS), структурный поиск в SQLite
 - HTTP API и CLI — для индексации, администрирования и разработки
-- **Веб-UI** — health, конфигурации (слоты выгрузки, мастер «+ Новая», обновление и переиндексация), поиск, логи
+- **Веб-UI** — health, конфигурации (хранилища выгрузки, «+ Новая», страница управления), поиск, задачи
 
 ## Docker
 
@@ -74,14 +74,14 @@ Backend для MCP: контейнер с API и локальными эмбед
 |---------|------------|
 | `docker compose up -d` | Запустить API (backend для MCP) |
 | `docker compose run --rm conf-doc index` | Индексация из `source` в config (одна конфигурация) |
-| `docker compose run --rm conf-doc index --configuration Имя` | Индексация из слота `output/exports/Имя/` |
-| `docker compose run --rm conf-doc configurations migrate-exports` | Перенос legacy `export_path` в слоты |
+| `docker compose run --rm conf-doc index --configuration Имя` | Индексация из хранилища `output/exports/Имя/` |
+| `docker compose run --rm conf-doc configurations migrate-exports` | Перенос legacy `export_path` в хранилища |
 | `docker compose run --rm conf-doc embed --configuration Имя` | Только эмбеддинги (без повторного парсинга XML) |
 | `docker compose run --rm conf-doc index --skip-embeddings` | Только markdown + SQLite (аналог «Обновить» в веб-UI) |
 | `docker compose logs -f conf-doc` | Логи |
 | `docker compose down` | Остановить |
 
-Тома: `data/export` (read-only staging), `output` (слоты `exports/`, markdown, FAISS, SQLite), `config.yaml`, кэш моделей (`model-cache`). OpenAPI: `http://localhost:8050/docs`.
+Тома: `data/export` (read-only staging), `output` (хранилища `exports/`, markdown, FAISS, SQLite), `config.yaml`, кэш моделей (`model-cache`). OpenAPI: `http://localhost:8050/docs`.
 
 Порт на хосте задаётся через `CONF_DOC_PORT` (по умолчанию **8050**), внутри контейнера API слушает 8000 — не пересекается с локальным `conf-doc serve --port 8000`.
 
@@ -121,14 +121,14 @@ llm:
 
 | Путь | Назначение |
 |------|------------|
-| `output/exports/{Имя}/` | XML-выгрузка конфигурации (канонический слот) |
+| `output/exports/{Имя}/` | XML-выгрузка конфигурации (каноническое хранилище) |
 | `output/docs/{Имя}/` | Markdown |
 | `output/vectors/{Имя}/` | FAISS |
 | `output/db/metadata.db` | SQLite |
 
-`data/export/` — опциональный read-only staging (Docker): **привязать** к слоту через веб-мастер или `POST /configurations/{name}/import-path` (по умолчанию без копирования; `mirror: true` — полное копирование).
+`data/export/` — опциональный read-only staging (Docker): **привязать** к хранилищу через веб-UI или `POST /configurations/{name}/import-path` (по умолчанию без копирования; `mirror: true` — полное копирование).
 
-**Слоты, мастер, кнопки веб-UI, несколько конфигураций:** [docs/CONFIGURATION_SLOTS.md](docs/CONFIGURATION_SLOTS.md).
+**Хранилища, страница управления, несколько конфигураций:** [docs/CONFIGURATION_SLOTS.md](docs/CONFIGURATION_SLOTS.md).
 
 ## CLI
 
@@ -151,7 +151,7 @@ conf-doc index --force
 # Явные пути (legacy)
 conf-doc index --source ./data/export --output ./output
 
-# Перенос legacy export_path в слоты
+# Перенос legacy export_path в хранилища
 conf-doc configurations migrate-exports
 
 # Список конфигураций в БД
@@ -231,11 +231,11 @@ Backend для MCP и CLI. После `conf-doc serve` (или `docker compose u
 | Endpoint | Описание |
 |----------|----------|
 | `GET /health` | Проверка состояния |
-| `GET /configurations` | Список конфигураций (слот, индексация, эмбеддинги) |
-| `POST /configurations` | Создать слот `{"name":"…"}` |
-| `POST /configurations/{name}/import` | Импорт ZIP в слот |
+| `GET /configurations` | Список конфигураций (источник, индексация, эмбеддинги) |
+| `POST /configurations` | Создать хранилище `{"name":"…"}` |
+| `POST /configurations/{name}/import` | Импорт ZIP в хранилище |
 | `POST /configurations/{name}/import-path` | Привязка или копирование пути `{"source":"…","mirror":false}` |
-| `POST /configurations/{name}/detect` | Проверка слота |
+| `POST /configurations/{name}/detect` | Проверка источника |
 | `POST /configurations/{name}/index` | Индексация `{"skip_embeddings":true}` — только метаданные |
 | `POST /configurations/{name}/embed` | Только эмбеддинги |
 | `GET /configurations/jobs`, `GET /configurations/jobs/{id}` | Фоновые задачи |
@@ -385,7 +385,7 @@ embeddings:
 ```
 output/
   exports/
-    {ConfigurationName}/   # слот XML (или .import_source → staging)
+    {ConfigurationName}/   # хранилище XML (или .import_source → staging)
   docs/
     {ConfigurationName}/     # имя из Configuration.xml
       catalogs/
@@ -415,7 +415,7 @@ skills/                    # Agent Skills (версионируются с пр�
   conf-doc-search/
     SKILL.md
 docs/
-  CONFIGURATION_SLOTS.md   # слоты, веб-UI, несколько конфигураций
+  CONFIGURATION_SLOTS.md   # хранилища, веб-UI, несколько конфигураций
   DOCKER_UPDATE.md
 src/onec_conf_doc/
 tests/
