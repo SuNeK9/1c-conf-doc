@@ -44,14 +44,14 @@ def test_validate_source_path_and_zip_slip(tmp_path: Path) -> None:
     export_root = validate_source_path(FIXTURES, roots)
     assert (export_root / "Configuration.xml").is_file()
 
-    with pytest.raises(UploadError, match="outside"):
+    with pytest.raises(UploadError, match="вне разрешённых"):
         validate_source_path(Path("/nonexistent/outside"), roots)
 
     zip_path = tmp_path / "evil.zip"
     with zipfile.ZipFile(zip_path, "w") as zf:
         zf.writestr("../escape.txt", "bad")
     dest = tmp_path / "dest"
-    with pytest.raises(UploadError, match="Unsafe"):
+    with pytest.raises(UploadError, match="Небезопасный"):
         safe_extract_zip(zip_path, dest)
 
 

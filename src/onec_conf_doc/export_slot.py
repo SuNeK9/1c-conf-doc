@@ -79,6 +79,55 @@ def slot_export_linked(config: AppConfig, configuration_name: str) -> bool:
     return _linked_export_root(slot) is not None
 
 
+def slot_import_source_path(config: AppConfig, configuration_name: str) -> str | None:
+    """Raw path from .import_source marker, or None if not linked."""
+    slot = export_dir_for(config, configuration_name)
+    marker = slot / _IMPORT_SOURCE_MARKER
+    if not marker.is_file():
+        return None
+    try:
+        return marker.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def slot_import_source_ok(config: AppConfig, configuration_name: str) -> bool | None:
+    """True if linked path resolves to valid export; False if broken; None if not linked."""
+    slot = export_dir_for(config, configuration_name)
+    if not (slot / _IMPORT_SOURCE_MARKER).is_file():
+        return None
+    return _linked_export_root(slot) is not None
+
+
+def find_configurations_linked_to_path(config: AppConfig, source_path: str) -> list[str]:
+    """Configuration names whose .import_source points to the same resolved path."""
+    try:
+        target = Path(source_path).expanduser().resolve()
+    except OSError:
+        return []
+    results: list[str] = []
+    exports_root = config.exports_dir()
+    if not exports_root.is_dir():
+        return results
+    for child in exports_root.iterdir():
+        if not child.is_dir() or child.name.startswith("_"):
+            continue
+        try:
+            validate_slot_name(child.name)
+        except ExportSlotError:
+            continue
+        raw = slot_import_source_path(config, child.name)
+        if raw is None:
+            continue
+        try:
+            other = Path(raw).expanduser().resolve()
+        except OSError:
+            continue
+        if other == target:
+            results.append(child.name)
+    return sorted(results)
+
+
 def _force_remove_tree(path: Path) -> None:
     if not path.exists():
         return

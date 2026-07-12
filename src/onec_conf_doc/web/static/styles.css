@@ -750,6 +750,31 @@ td.path {
   font-size: 0.9rem;
 }
 
+.configuration-link-status {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface2);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.configuration-link-status .label {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+}
+
+.import-roots-list {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.import-roots-list code {
+  font-size: 0.85rem;
+}
+
 .config-alert {
   margin: 0 0 1rem;
   padding: 0.75rem 1rem;
@@ -825,4 +850,129 @@ td.path {
 
 .ok-text {
   color: var(--ok);
+}
+
+/* UX audit: data flow, onboarding, MCP setup */
+.data-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface2);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+
+.data-flow-step {
+  flex: 1 1 100px;
+  min-width: 80px;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  opacity: 0.55;
+}
+
+.data-flow-step-active {
+  opacity: 1;
+  border-color: var(--accent);
+  background: rgba(88, 166, 255, 0.06);
+}
+
+.data-flow-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.data-flow-desc {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+
+.data-flow-arrow {
+  color: var(--muted);
+  font-size: 0.9rem;
+  flex-shrink: 0;
+}
+
+.configs-onboarding {
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1rem;
+  background: var(--surface2);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+
+.configs-onboarding h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.onboarding-steps {
+  margin: 0 0 1rem;
+  padding-left: 1.25rem;
+  line-height: 1.55;
+}
+
+.config-next-steps {
+  margin: 0 0 1.25rem;
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius);
+  border: 1px solid rgba(63, 185, 80, 0.35);
+  background: rgba(63, 185, 80, 0.06);
+}
+
+.config-next-steps h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.mcp-setup {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.mcp-setup h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.mcp-snippet {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface2);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.btn-sm {
+  font-size: 0.8rem;
+  padding: 0.2rem 0.55rem;
+}
+
+.btn-connect-source {
+  margin-right: 0.35rem;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+
+#configs-table.hidden {
+  display: none;
 }

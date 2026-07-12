@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>1c-conf-doc</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20260624d">
+  <link rel="stylesheet" href="/static/styles.css?v=20260713">
 </head>
 <body>
   <header class="header">
@@ -29,6 +29,14 @@
         <div id="health-content" class="health-grid">
           <p class="muted">Загрузка...</p>
         </div>
+        <div id="mcp-setup-block" class="mcp-setup hidden">
+          <h3>Подключение Cursor</h3>
+          <p class="hint">После индексации подключите MCP-клиент в Cursor. URL API этого сервера:</p>
+          <p><code id="mcp-api-url">—</code> <button type="button" id="btn-copy-api-url" class="btn secondary btn-sm">Копировать URL</button></p>
+          <p class="hint">Фрагмент для <code>.cursor/mcp.json</code> (замените путь к Python на свой):</p>
+          <pre id="mcp-json-snippet" class="mcp-snippet"></pre>
+          <button type="button" id="btn-copy-mcp-json" class="btn secondary">Копировать mcp.json</button>
+        </div>
       </div>
     </section>
 
@@ -52,6 +60,15 @@
           </label>
         </div>
         <div class="table-wrap">
+          <div id="configs-empty-onboarding" class="configs-onboarding hidden">
+            <h3>Начало работы</h3>
+            <ol class="onboarding-steps">
+              <li><strong>Добавьте конфигурацию</strong> — нажмите «+ Новая» и укажите ZIP или путь к XML-выгрузке.</li>
+              <li><strong>Запустите индексацию</strong> — на странице управления нажмите «Полная индексация».</li>
+              <li><strong>Подключите Cursor</strong> — на вкладке «Статус» скопируйте настройки MCP и перезапустите Cursor.</li>
+            </ol>
+            <button type="button" class="btn primary" id="btn-onboarding-new">+ Новая конфигурация</button>
+          </div>
           <table id="configs-table">
             <thead>
               <tr>
@@ -60,8 +77,8 @@
                 <th>Версия</th>
                 <th>Объектов</th>
                 <th title="Подключён ли источник XML">Источник</th>
-                <th title="Дата последнего парсинга XML">Метаданные</th>
-                <th title="FAISS-индекс эмбеддингов">Эмбеддинги</th>
+                <th title="Дата последнего парсинга XML">Данные обновлены</th>
+                <th title="FAISS-индекс эмбеддингов">Поиск</th>
                 <th>Действия</th>
               </tr>
             </thead>
@@ -91,6 +108,34 @@
           Источник XML не подключён. Укажите файлы в блоке «Обновить из файлов», чтобы обновлять метаданные из выгрузки.
         </div>
 
+        <div id="configuration-data-flow" class="data-flow" aria-label="Поток данных">
+          <div class="data-flow-step" data-step="source">
+            <span class="data-flow-label">Источник</span>
+            <span class="data-flow-desc">ZIP или путь</span>
+          </div>
+          <span class="data-flow-arrow" aria-hidden="true">→</span>
+          <div class="data-flow-step" data-step="storage">
+            <span class="data-flow-label">Хранилище</span>
+            <span class="data-flow-desc">output/exports/…</span>
+          </div>
+          <span class="data-flow-arrow" aria-hidden="true">→</span>
+          <div class="data-flow-step" data-step="database">
+            <span class="data-flow-label">База</span>
+            <span class="data-flow-desc">SQLite + Markdown</span>
+          </div>
+          <span class="data-flow-arrow" aria-hidden="true">→</span>
+          <div class="data-flow-step" data-step="search">
+            <span class="data-flow-label">Поиск</span>
+            <span class="data-flow-desc">FAISS</span>
+          </div>
+        </div>
+
+        <div id="configuration-next-steps" class="config-next-steps hidden">
+          <h3>Что дальше</h3>
+          <p class="hint">Индексация завершена. Подключите MCP в Cursor — на вкладке «Статус» есть готовый фрагмент <code>mcp.json</code>.</p>
+          <button type="button" class="btn secondary" id="btn-go-mcp-setup">Открыть настройки MCP</button>
+        </div>
+
         <div class="wizard-section" id="configuration-name-section">
           <h3>Конфигурация</h3>
           <label>
@@ -98,9 +143,11 @@
             <input type="text" id="wizard-config-name" placeholder="определится из папки или ZIP">
           </label>
           <p id="wizard-slot-hint" class="hint">При указании пути к выгрузке имя заполнится автоматически.</p>
+          <p class="hint"><button type="button" id="btn-wizard-name-manual" class="link-btn">Указать имя вручную</button></p>
+          <div id="wizard-name-warning" class="job-status hidden"></div>
         </div>
 
-        <div class="wizard-section">
+        <div class="wizard-section" id="configuration-import-section">
           <h3>Обновить из файлов</h3>
           <p class="hint">Укажите, откуда взять XML-выгрузку. Хранилище: <code id="wizard-slot-path">output/exports/…</code></p>
           <div class="subtabs wizard-import-tabs">
@@ -121,6 +168,8 @@
               Путь к выгрузке (например /data/export)
               <input type="text" id="wizard-source-path" placeholder="/data/export">
             </label>
+            <p class="hint">Путь должен находиться внутри одного из разрешённых каталогов:</p>
+            <ul id="wizard-import-roots-list" class="import-roots-list hint"></ul>
             <p class="hint">По умолчанию путь привязывается без копирования — быстро для больших выгрузок.</p>
             <label class="checkbox-label">
               <input type="checkbox" id="wizard-mirror-path">
@@ -191,7 +240,7 @@
                 Пропустить семантический поиск
               </label>
               <p id="wizard-skip-embeddings-hint" class="option-hint">
-                Обновится текстовая информация и семантический поиск по изменённым файлам.
+                Обновятся только текстовая информация и чанки в базе; семантический поиск (эмбеддинги) не пересчитывается.
               </p>
             </div>
             <div class="configuration-index-option">
@@ -230,7 +279,7 @@
               <select id="search-configuration"><option value="">— загрузка —</option></select>
             </label>
             <label>
-              top_k
+              Результатов
               <input type="number" id="search-top-k" value="5" min="1" max="50">
             </label>
           </div>
@@ -279,6 +328,6 @@
     </section>
   </main>
 
-  <script src="/static/app.js?v=20260624d"></script>
+  <script src="/static/app.js?v=20260713"></script>
 </body>
 </html>

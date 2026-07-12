@@ -323,12 +323,68 @@ async function loadHealth() {
       <div class="health-item"><div class="label">Конфигураций</div><div class="value">${data.configurations_count}</div></div>
       <div class="health-item health-item-wide"><div class="label">Эмбеддинги</div><div class="value health-embeddings">${escapeHtml(providerLabel)} · ${escapeHtml(emb.model || "—")}</div></div>
     `;
+    renderMcpSetupBlock();
   } catch (err) {
     el.innerHTML = `<p class="muted">Ошибка: ${escapeHtml(err.message)}</p>`;
   }
 }
 
+function apiBaseUrl() {
+  return window.location.origin;
+}
+
+function mcpJsonSnippet(apiUrl, configurationName) {
+  const configLine = configurationName
+    ? `\n        "CONF_DOC_CONFIGURATION": "${configurationName}"`
+    : "";
+  return `{
+  "mcpServers": {
+    "1c-conf-doc": {
+      "command": "\${workspaceFolder}\${/}scripts\${/}mcp.cmd",
+      "env": {
+        "CONF_DOC_API_URL": "${apiUrl}"${configLine}
+      }
+    }
+  }
+}`;
+}
+
+function renderMcpSetupBlock() {
+  const block = $("#mcp-setup-block");
+  if (!block) return;
+  block.classList.remove("hidden");
+  const apiUrl = apiBaseUrl();
+  $("#mcp-api-url").textContent = apiUrl;
+  const indexed = configurations.find((c) => c.in_database && c.embedding_status === "ok");
+  $("#mcp-json-snippet").textContent = mcpJsonSnippet(apiUrl, indexed?.name || null);
+}
+
+async function copyToClipboard(text) {
+  await navigator.clipboard.writeText(text);
+}
+
 $("#btn-refresh-health").addEventListener("click", loadHealth);
+
+on("#btn-copy-api-url", "click", async () => {
+  try {
+    await copyToClipboard(apiBaseUrl());
+  } catch (_) { /* ignore */ }
+});
+
+on("#btn-copy-mcp-json", "click", async () => {
+  const snippet = $("#mcp-json-snippet")?.textContent;
+  if (snippet) {
+    try {
+      await copyToClipboard(snippet);
+    } catch (_) { /* ignore */ }
+  }
+});
+
+on("#btn-onboarding-new", "click", () => navigateToConfiguration(null));
+
+on("#btn-go-mcp-setup", "click", () => {
+  document.querySelector('.tab[data-tab="dashboard"]')?.click();
+});
 
 async function refreshPendingConfigOps() {
   pendingConfigOps.deletes.clear();
@@ -503,6 +559,10 @@ function configActionStates(config) {
 }
 
 function exportStatusLabel(config) {
+  if (config.import_source_path != null && config.import_source_ok === false) {
+    const path = escapeHtml(config.import_source_path);
+    return `<span class="warn-text" title="Путь из привязки недоступен: ${path}">битая привязка</span>`;
+  }
   if (config.slot_status === "invalid") {
     return '<span class="warn-text" title="Configuration.xml не найден или повреждён">битая выгрузка</span>';
   }
@@ -528,32 +588,41 @@ function embeddingStatusLabel(config) {
   const provider = config.embeddings_provider || "";
   const custom = config.embeddings_custom ? "" : " (по умолчанию)";
   if (config.embedding_status === "ready") {
-    return '<span class="warn-text" title="Выгрузка есть, FAISS ещё не построен">нет индекса</span>';
+    return '<span class="warn-text" title="Источник подключён, индекс поиска ещё не построен — запустите индексацию">ожидает индексации</span>';
   }
   if (config.embedding_status === "ok") {
-    return escapeHtml(`${provider || ""} · ${model || "ok"}${custom}`);
+    return `<span class="ok-text" title="FAISS · ${escapeHtml(provider)} · ${escapeHtml(model || "ok")}">${escapeHtml(provider || "готов")} · ${escapeHtml(model || "ok")}${escapeHtml(custom)}</span>`;
   }
   if (config.embedding_status === "stale") {
     return `<span class="warn-text" title="Модель в индексе не совпадает с настройками">устарел: ${escapeHtml(model || "?")}</span>`;
   }
-  return '<span class="warn-text">нет индекса</span>';
+  return '<span class="warn-text" title="FAISS-индекс не построен">нет индекса</span>';
 }
 
 async function loadConfigurations() {
   const tbody = $("#configs-body");
+  const onboarding = $("#configs-empty-onboarding");
+  const table = $("#configs-table");
   try {
     await refreshPendingConfigOps();
     configurations = await api("/configurations");
     fillConfigSelect();
     if (!configurations.length) {
-      tbody.innerHTML =
-        '<tr><td colspan="8" class="muted">Нет конфигураций. Нажмите «+ Новая».</td></tr>';
+      tbody.innerHTML = "";
+      table?.classList.add("hidden");
+      onboarding?.classList.remove("hidden");
       return;
     }
+    onboarding?.classList.add("hidden");
+    table?.classList.remove("hidden");
     tbody.innerHTML = configurations
       .map((c) => {
         const actions = configActionStates(c);
         const manageUrl = configurationPageUrl(c.name);
+        const connectBtn =
+          !c.has_export
+            ? `<a href="${manageUrl}#configuration-import-section" class="btn secondary btn-connect-source btn-config-connect" data-name="${escapeHtml(c.name)}">Подключить источник</a>`
+            : "";
         return `
       <tr data-config-name="${escapeHtml(c.name)}" class="${actions.busy ? "config-row-busy" : ""}">
         <td>${escapeHtml(c.name)}</td>
@@ -564,15 +633,24 @@ async function loadConfigurations() {
         <td>${indexStatusLabel(c)}</td>
         <td>${embeddingStatusLabel(c)}</td>
         <td>
+          ${connectBtn}
           <a href="${manageUrl}" class="btn secondary btn-config-manage" data-name="${escapeHtml(c.name)}">Управление</a>
         </td>
       </tr>`;
       })
       .join("");
-    tbody.querySelectorAll(".btn-config-manage").forEach((btn) => {
+    tbody.querySelectorAll(".btn-config-manage, .btn-config-connect").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.preventDefault();
         navigateToConfiguration(btn.dataset.name);
+        if (btn.classList.contains("btn-config-connect")) {
+          requestAnimationFrame(() => {
+            document.getElementById("configuration-import-section")?.scrollIntoView({
+              behavior: "smooth",
+              block: "start",
+            });
+          });
+        }
       });
     });
     applyConfigFilter();
@@ -667,7 +745,7 @@ function setWizardStatus(selector, message, kind) {
 }
 
 function clearWizardStatuses() {
-  ["#wizard-import-status", "#wizard-detect-status", "#wizard-embeddings-status", "#wizard-index-status"].forEach(
+  ["#wizard-import-status", "#wizard-detect-status", "#wizard-embeddings-status", "#wizard-index-status", "#wizard-name-warning"].forEach(
     (sel) => $(sel)?.classList.add("hidden")
   );
 }
@@ -683,23 +761,63 @@ async function ensureWizardSlot(name) {
 function renderConfigurationStatus(card) {
   const el = $("#configuration-status");
   if (!el || !card) return;
-  const sourceText = card.has_export
+  let sourceText = card.has_export
     ? card.export_linked
       ? "привязка к пути"
       : "файлы в хранилище"
     : card.in_database
       ? "нет источника"
       : "не подключён";
+  if (card.import_source_path != null && card.import_source_ok === false) {
+    sourceText = "битая привязка";
+  }
+  let linkDetail = "";
+  if (card.import_source_path != null) {
+    const ok = card.import_source_ok;
+    const statusLabel =
+      ok === true ? "путь доступен" : ok === false ? "путь не найден" : "проверка…";
+    linkDetail = `
+      <div class="configuration-link-status ${ok === false ? "config-alert" : ""}">
+        <span class="label">Привязка</span>
+        <span class="value"><code>${escapeHtml(card.import_source_path)}</code> — ${escapeHtml(statusLabel)}</span>
+      </div>`;
+  }
   el.innerHTML = `
     <div class="configuration-status-grid">
       <div><span class="label">В базе</span><span class="value">${card.in_database ? "да" : "нет"}</span></div>
       <div><span class="label">Источник XML</span><span class="value">${escapeHtml(sourceText)}</span></div>
       <div><span class="label">Объектов</span><span class="value">${card.in_database ? card.objects_count : "—"}</span></div>
       <div><span class="label">Метаданные</span><span class="value">${card.indexed_at ? escapeHtml(card.indexed_at) : "—"}</span></div>
-      <div><span class="label">Эмбеддинги</span><span class="value">${embeddingStatusLabel(card)}</span></div>
+      <div><span class="label">Поиск</span><span class="value">${embeddingStatusLabel(card)}</span></div>
     </div>
+    ${linkDetail}
   `;
   $("#configuration-no-source-banner")?.classList.toggle("hidden", Boolean(card.has_export));
+  updateDataFlow(card);
+  updateNextSteps(card);
+}
+
+function updateDataFlow(card) {
+  const flow = $("#configuration-data-flow");
+  if (!flow || !card) return;
+  const steps = {
+    source: Boolean(card.has_export),
+    storage: Boolean(card.has_export || card.export_slot_path),
+    database: Boolean(card.in_database && card.indexed_at),
+    search: card.embedding_status === "ok",
+  };
+  flow.querySelectorAll(".data-flow-step").forEach((step) => {
+    const key = step.dataset.step;
+    step.classList.toggle("data-flow-step-active", Boolean(steps[key]));
+    step.classList.toggle("data-flow-step-pending", !steps[key]);
+  });
+}
+
+function updateNextSteps(card) {
+  const block = $("#configuration-next-steps");
+  if (!block || !card) return;
+  const show = card.in_database && card.embedding_status === "ok";
+  block.classList.toggle("hidden", !show);
 }
 
 function updateConfigurationPageActions(card) {
@@ -812,8 +930,52 @@ function updateSkipEmbeddingsHint() {
   const skip = Boolean($("#wizard-skip-embeddings")?.checked);
   if (!hint) return;
   hint.textContent = skip
-    ? "Будет обновлена только текстовая информация, без возможности семантического поиска."
-    : "Обновится текстовая информация и семантический поиск по изменённым файлам.";
+    ? "Обновятся только текстовая информация и чанки в базе; семантический поиск (эмбеддинги) не пересчитывается."
+    : "Обновятся текстовая информация и семантический поиск по изменённым файлам.";
+}
+
+async function checkConfigurationNameHint(name) {
+  const el = $("#wizard-name-warning");
+  if (!el || !name.trim()) {
+    el?.classList.add("hidden");
+    return;
+  }
+  try {
+    const hint = await api(`/configurations/name-hint?name=${encodeURIComponent(name.trim())}`);
+    if (hint.message) {
+      setWizardStatus("#wizard-name-warning", hint.message, "warn");
+      el.classList.remove("hidden");
+    } else {
+      el.classList.add("hidden");
+    }
+  } catch (_) {
+    el.classList.add("hidden");
+  }
+}
+
+function enableManualConfigurationName() {
+  const nameInput = $("#wizard-config-name");
+  if (!nameInput) return;
+  nameInput.readOnly = false;
+  nameInput.focus();
+  $("#wizard-slot-hint").textContent =
+    "Введите имя точно как в Configuration.xml (Properties/Name).";
+}
+
+async function loadImportRoots() {
+  const list = $("#wizard-import-roots-list");
+  if (!list) return;
+  try {
+    const data = await api("/import-roots");
+    const roots = data.import_roots || [];
+    if (!roots.length) {
+      list.innerHTML = "<li>Не настроены — добавьте import_roots в config.yaml</li>";
+      return;
+    }
+    list.innerHTML = roots.map((r) => `<li><code>${escapeHtml(r)}</code></li>`).join("");
+  } catch (_) {
+    list.innerHTML = "<li>Не удалось загрузить список разрешённых каталогов</li>";
+  }
 }
 
 function setupWizard() {
@@ -839,6 +1001,14 @@ function setupWizard() {
       $("#wizard-import-zip")?.classList.toggle("hidden", mode !== "zip");
       $("#wizard-import-path")?.classList.toggle("hidden", mode !== "path");
     });
+  });
+
+  on("#btn-wizard-name-manual", "click", enableManualConfigurationName);
+  on("#wizard-config-name", "input", (e) => {
+    checkConfigurationNameHint(e.target.value);
+  });
+  on("#wizard-config-name", "blur", (e) => {
+    checkConfigurationNameHint(e.target.value);
   });
 
   on("#btn-wizard-pick-zip", "click", () => $("#wizard-input-zip")?.click());
@@ -914,7 +1084,7 @@ function setupWizard() {
 
 function setWizardZipFile(file) {
   if (!file.name.toLowerCase().endsWith(".zip")) {
-    alert("Только .zip файлы");
+    setWizardStatus("#wizard-import-status", "Поддерживаются только файлы .zip", "error");
     return;
   }
   wizardZipFile = file;
@@ -939,6 +1109,7 @@ async function wizardDetectFromSourcePath(source, options = {}) {
     nameInput.value = data.name;
     $("#wizard-slot-path").textContent = `output/exports/${data.name}`;
     await ensureWizardSlot(data.name);
+    await checkConfigurationNameHint(data.name);
     if ($("#panel-configuration")?.classList.contains("active")) {
       history.replaceState({}, "", configurationPageUrl(data.name));
       $("#configuration-title").textContent = data.name;
@@ -968,6 +1139,7 @@ async function wizardDetectFromSourcePath(source, options = {}) {
 async function wizardConfigName() {
   const name = $("#wizard-config-name").value.trim();
   if (!name) throw new Error("Укажите имя конфигурации");
+  await checkConfigurationNameHint(name);
   await ensureWizardSlot(name);
   $("#wizard-slot-path").textContent = `output/exports/${name}`;
   return name;
@@ -1002,6 +1174,11 @@ async function wizardImportZip() {
   }
 }
 
+function showImportWarnings(warnings) {
+  if (!warnings?.length) return;
+  setWizardStatus("#wizard-import-status", warnings.join(" "), "warn");
+}
+
 async function wizardImportPath() {
   const source = $("#wizard-source-path").value.trim();
   if (!source) {
@@ -1026,6 +1203,7 @@ async function wizardImportPath() {
             body: JSON.stringify({ source, mirror }),
           }
         );
+        showImportWarnings(data.warnings);
         history.replaceState({}, "", configurationPageUrl(name));
         currentConfigurationCard = { name, in_database: false, has_export: false };
         showConfigJobStatus(data.job_id, name, "import");
@@ -1376,6 +1554,7 @@ function pollJob(jobId, onUpdate) {
         await refreshPendingConfigOps();
         refreshJobs();
         loadConfigurations();
+        renderMcpSetupBlock();
         if ($("#panel-configuration")?.classList.contains("active") && currentConfigurationCard?.name) {
           await loadConfigurationPage(currentConfigurationCard.name);
         }
@@ -1576,6 +1755,7 @@ function escapeHtml(str) {
 
 function boot() {
   setupWizard();
+  loadImportRoots();
   initRouting();
 }
 

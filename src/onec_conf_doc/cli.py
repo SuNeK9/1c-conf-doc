@@ -11,7 +11,13 @@ import uvicorn
 
 from onec_conf_doc.config import AppConfig, Settings, load_config
 from onec_conf_doc.export_migrate import migrate_configuration_exports
-from onec_conf_doc.export_slot import slot_export_root, slot_has_export
+from onec_conf_doc.export_slot import (
+    ExportSlotError,
+    is_reserved_slot_name,
+    slot_export_root,
+    slot_has_export,
+    validate_slot_name,
+)
 from onec_conf_doc.rag.pipeline import IndexStats, Pipeline
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -27,6 +33,29 @@ app.add_typer(configurations_app, name="configurations")
 def _apply_configuration(cfg: AppConfig, configuration: str | None) -> None:
     if configuration:
         cfg.configuration = configuration
+
+
+def _list_export_slot_names(cfg: AppConfig) -> list[str]:
+    exports_root = cfg.exports_dir()
+    if not exports_root.is_dir():
+        return []
+    names: list[str] = []
+    for child in sorted(exports_root.iterdir()):
+        if not child.is_dir() or child.name.startswith("_"):
+            continue
+        if is_reserved_slot_name(child.name):
+            continue
+        try:
+            validate_slot_name(child.name)
+        except ExportSlotError:
+            continue
+        try:
+            if not any(child.iterdir()):
+                continue
+        except OSError:
+            continue
+        names.append(child.name)
+    return names
 
 
 @configurations_app.callback(invoke_without_command=True)
@@ -130,18 +159,33 @@ def index_cmd(
     if configuration:
         if not slot_has_export(cfg, configuration):
             typer.echo(
-                f"В слоте exports/{configuration}/ нет выгрузки. "
+                f"В хранилище exports/{configuration}/ нет выгрузки. "
                 "Импортируйте через веб-UI или скопируйте XML вручную.",
                 err=True,
             )
             raise typer.Exit(code=1)
         index_source = slot_export_root(cfg, configuration)
-    elif len(pipeline.indexer.list_configurations()) > 1:
-        typer.echo(
-            "В базе несколько конфигураций — укажите --configuration Имя",
-            err=True,
-        )
-        raise typer.Exit(code=1)
+    else:
+        slot_names = _list_export_slot_names(cfg)
+        if slot_names:
+            typer.echo(
+                "Обнаружены хранилища конфигураций в output/exports/. "
+                f"Укажите --configuration с именем: {', '.join(slot_names)}",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        if not source:
+            typer.echo(
+                f"Используется legacy-путь source из config: {cfg.source}. "
+                "Рекомендуется --configuration Имя для индексации из хранилища.",
+                err=True,
+            )
+        elif len(pipeline.indexer.list_configurations()) > 1:
+            typer.echo(
+                "В базе несколько конфигураций — укажите --configuration Имя",
+                err=True,
+            )
+            raise typer.Exit(code=1)
 
     stats = pipeline.index_export(
         source=index_source,

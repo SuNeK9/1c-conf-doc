@@ -18,7 +18,7 @@ def resolve_export_root(path: Path) -> Path:
     """Find directory containing Configuration.xml (root or single nested folder)."""
     path = path.resolve()
     if not path.is_dir():
-        msg = f"Not a directory: {path}"
+        msg = f"Не каталог: {path}"
         raise UploadError(msg)
 
     if (path / "Configuration.xml").is_file():
@@ -28,7 +28,10 @@ def resolve_export_root(path: Path) -> Path:
     if len(children) == 1 and (children[0] / "Configuration.xml").is_file():
         return children[0]
 
-    msg = f"Configuration.xml not found in {path}"
+    msg = (
+        f"Configuration.xml не найден в {path}. "
+        "Убедитесь, что указан каталог с XML-выгрузкой конфигуратора «в файлы»."
+    )
     raise UploadError(msg)
 
 
@@ -44,7 +47,7 @@ def validate_source_path(path: Path, allowed_roots: list[Path]) -> Path:
     """Validate and return export root inside allowed_roots."""
     resolved = path.expanduser().resolve()
     if not allowed_roots:
-        msg = "No import_roots configured"
+        msg = "Не настроены import_roots в config.yaml"
         raise UploadError(msg)
 
     allowed = False
@@ -56,7 +59,10 @@ def validate_source_path(path: Path, allowed_roots: list[Path]) -> Path:
 
     if not allowed:
         roots_str = ", ".join(str(r) for r in allowed_roots)
-        msg = f"Path {resolved} is outside allowed import_roots: {roots_str}"
+        msg = (
+            f"Путь {resolved} вне разрешённых каталогов ({roots_str}). "
+            "Добавьте его в import_roots в config.yaml и перезапустите сервер."
+        )
         raise UploadError(msg)
 
     return resolve_export_root(resolved)
@@ -72,17 +78,17 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
     with zipfile.ZipFile(zip_path, "r") as zf:
         total_size = sum(info.file_size for info in zf.infolist())
         if total_size > MAX_ZIP_BYTES:
-            msg = f"ZIP uncompressed size exceeds {MAX_ZIP_BYTES} bytes"
+            msg = f"Размер распакованного ZIP превышает {MAX_ZIP_BYTES} байт"
             raise UploadError(msg)
         if len(zf.infolist()) > MAX_ZIP_FILES:
-            msg = f"ZIP contains more than {MAX_ZIP_FILES} files"
+            msg = f"ZIP содержит более {MAX_ZIP_FILES} файлов"
             raise UploadError(msg)
 
         for info in zf.infolist():
             file_count += 1
             target = (dest_dir / info.filename).resolve()
             if not str(target).startswith(dest_str):
-                msg = f"Unsafe path in ZIP: {info.filename}"
+                msg = f"Небезопасный путь в ZIP: {info.filename}"
                 raise UploadError(msg)
             if info.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
@@ -92,7 +98,7 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
                     shutil.copyfileobj(src, dst)
 
     if file_count == 0:
-        msg = "ZIP archive is empty"
+        msg = "ZIP-архив пуст"
         raise UploadError(msg)
 
     return resolve_export_root(dest_dir)
