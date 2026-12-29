@@ -3,7 +3,8 @@ name: conf-doc-search
 description: >-
   Semantic search and drill-down in 1C configuration docs via conf-doc HTTP API
   or MCP (1c-conf-doc). Use when finding metadata objects (documents, catalogs,
-  registers), reading attributes/tabular sections, or preparing OData queries.
+  registers), reading attributes/tabular sections, exploring managed forms, or
+  preparing OData queries.
   Prefer short keyword queries; use odata_fields on top-1 then verify fields
   against live OData $metadata when building data requests.
 ---
@@ -36,18 +37,39 @@ CONF_DOC_CONFIGURATION=ЗарплатаИУправлениеПерсонало�
 | `conf_doc_search` | POST `/search` | Семантический поиск (+ `odata_fields` для top-1) |
 | `conf_doc_list_objects` | GET `/objects` | Поиск по имени в SQLite |
 | `conf_doc_get_object` | GET `/objects/{type}/{name}` | Карточка: счётчики, чанки, help |
-| `conf_doc_get_object_chunk` | GET `.../chunks/{N}` | Полный текст фрагмента |
+| `conf_doc_get_object_fields` | GET `.../fields` | Реквизиты, измерения, ресурсы, имена ТЧ |
+| `conf_doc_get_object_field` | GET `.../fields/{field_name}` | Одно поле или заголовок ТЧ |
+| `conf_doc_get_tabular_section` | GET `.../tabular-sections/{section_name}` | Реквизиты строки ТЧ |
+| `conf_doc_list_forms` | GET `.../forms` | Список управляемых форм |
+| `conf_doc_get_form` | GET `.../forms/{form_name}` | Обзор формы (без полного дерева) |
+| `conf_doc_list_form_elements` | GET `.../forms/{form_name}/elements` | Элементы (`kind`, `visible`, `q`, `parent`) |
+| `conf_doc_get_form_element` | GET `.../elements/{element_name}` | Карточка элемента |
+| `conf_doc_get_form_table` | GET `.../tables/{table_name}` | Таблица: колонки, DataPath |
+| `conf_doc_get_form_attribute` | GET `.../attributes/{attribute_name}` | Реквизит формы |
+| `conf_doc_get_object_chunk` | GET `.../chunks/{N}` | Полный текст markdown-фрагмента |
+| `conf_doc_search_roles_by_object` | GET `/roles/by-object` | Роли с правами на объект |
 | `conf_doc_query` | POST `/query` | RAG (только если LLM включён на сервере) |
 
 OpenAPI: `{CONF_DOC_API_URL}/docs`
 
-## Двухшаговая модель
+## Модель обзор → углубление
 
 1. **Обзор** — `POST /search` (или `conf_doc_search`): топ объектов, один лучший чанк на объект.
-2. **Детали** — `GET /objects/{type}/{name}` → `chunks/{N}` или уточнённый `/search`.
+2. **Карточка** — `GET /objects/{type}/{name}`: счётчики реквизитов/ТЧ, список `chunk_index`, `help_pages`, имена `attributes` / `dimensions` / `resources` / `forms`.
+3. **Структура объекта (API)** — `.../fields`, `.../fields/{имя}`, `.../tabular-sections/{имя}` — типизированный JSON из SQLite (предпочтительно вместо разбора markdown-чанков).
+4. **Управляемые формы (API)** — `.../forms` → `.../forms/{form_name}` (обзор) → элементы, таблицы, реквизиты формы; Form.xml парсится **по запросу** из слота выгрузки.
+5. **Текст чанков (legacy)** — `.../chunks/{N}`: справка, длинные таблицы в markdown, BSL/СКД у отчётов.
 
 По умолчанию `/search` обрезает `text` до **800 символов**. Передай `"full": true` для полного текста.  
 Поле **`odata_fields` не обрезается** — для **top-1** возвращается JSON реквизитов из индекса конфигурации.
+
+### Формы и слот выгрузки
+
+- Данные форм **не требуют переиндексации FAISS**: достаточно актуальной XML-выгрузки в `output/exports/{Имя}/` (веб-UI **«Обновить»** / `POST .../index` с `skip_embeddings`).
+- Если каталог выгрузки отсутствует или не привязан — чтение Form.xml (`get_form`, элементы, таблицы, реквизиты формы) возвращает **HTTP 409**. Список имён `GET .../forms` берётся из метаданных объекта.
+- **CommonForm:** `object_type=CommonForm`, параметры `name` и `form_name` совпадают.
+- Скрытые элементы учитываются в индексе формы; для только видимых UI передай `visible=true` в `list_form_elements` (для скрытых — `visible=false`).
+- После обновления backend пересоберите Docker-образ — [docs/DOCKER_UPDATE.md](../../docs/DOCKER_UPDATE.md).
 
 ## Как формулировать query (критично для качества)
 
@@ -84,8 +106,17 @@ OpenAPI: `{CONF_DOC_API_URL}/docs`
 | Конфигурации | GET | `/configurations` | Список проиндексированных конфигураций |
 | Обзор | POST | `/search` | Семантический поиск |
 | Список объектов | GET | `/objects` | Поиск по имени в SQLite (`q`, `object_type`, `configuration`) |
-| Карточка объекта | GET | `/objects/{object_type}/{name}` | Реквизиты, ТЧ (счётчики), список чанков, help_pages |
-| Текст чанка | GET | `/objects/{object_type}/{name}/chunks/{chunk_index}` | Полный фрагмент |
+| Карточка объекта | GET | `/objects/{object_type}/{name}` | Счётчики, список чанков, help_pages |
+| Поля объекта | GET | `/objects/{object_type}/{name}/fields` | Реквизиты, измерения, ресурсы, ТЧ |
+| Одно поле | GET | `.../fields/{field_name}` | Тип, синоним, обязательность |
+| Табличная часть | GET | `.../tabular-sections/{section_name}` | Реквизиты строки |
+| Формы объекта | GET | `.../forms` | Имена управляемых форм |
+| Обзор формы | GET | `.../forms/{form_name}` | Таблицы, скрытые элементы (сводка), реквизиты, команды |
+| Элементы формы | GET | `.../forms/{form_name}/elements` | Query: `kind`, `visible`, `q`, `parent` |
+| Элемент | GET | `.../elements/{element_name}` | DataPath, события, дочерние |
+| Таблица формы | GET | `.../tables/{table_name}` | Колонки, командная панель |
+| Реквизит формы | GET | `.../attributes/{attribute_name}` | Тип, колонки для ТЗ |
+| Текст чанка | GET | `/objects/{object_type}/{name}/chunks/{chunk_index}` | Полный markdown-фрагмент |
 | RAG | POST | `/query` | Ответ LLM по контексту (если включён на сервере) |
 
 ### POST /search
@@ -178,14 +209,37 @@ Query: `?configuration=ЗарплатаИУправлениеПерсонало�
 
 ## Workflow для агента
 
-### Только структура конфигурации (блок «что за объект»)
+### Структура объекта (реквизиты и ТЧ)
+
+```
+search (короткий query)
+  → get_object (счётчики, chunk_index)
+  → get_object_fields — все поля и имена ТЧ
+  → get_object_field / get_tabular_section — точечно по имени
+```
+
+Альтернатива для справки и длинных markdown-таблиц: `get_object_chunk` (чанк `0` — overview/справка/формы; `1+` — реквизиты).
+
+### Управляемая форма (компоновка UI)
+
+```
+get_object (убедиться в type/name)
+  → list_forms
+  → get_form — обзор: таблицы, реквизиты формы, команды (без полного дерева)
+  → list_form_elements (фильтры kind / visible / q / parent)
+  → get_form_table / get_form_element / get_form_attribute — детали
+```
+
+Для общей формы: `object_type=CommonForm`, `name` = `form_name` = имя формы.
+
+### Только обзор конфигурации (блок «что за объект»)
 
 ```
 Прогресс:
 - [ ] GET /health (или conf_doc_health)
 - [ ] GET /configurations — поле name для configuration
 - [ ] POST /search — короткий query (+ odata_fields на top-1)
-- [ ] GET .../chunks/{N} — полная таблица реквизитов / справка
+- [ ] GET .../fields или .../chunks/{N} — структура / справка
 ```
 
 ### Перед OData-запросом к данным
@@ -267,8 +321,9 @@ Query: `?configuration=ЗарплатаИУправлениеПерсонало�
 
 | HTTP / симптом | Действие |
 |----------------|----------|
-| 404 object/chunk | Проверить `object_type`, `name`, `configuration` через `/configurations` |
-| 503 на `/query` | LLM отключён — `search` + `chunks` |
+| 404 object/chunk/field/form | Проверить `object_type`, `name`, `configuration` через `/configurations` |
+| 409 на чтении Form.xml | Нет XML-выгрузки в слоте — импорт / **Обновить** на странице конфигурации |
+| 503 на `/query` | LLM отключён — `search` + `fields` / `chunks` |
 | Пустой `/search` | Укоротить query; точное имя объекта; проверить `configuration` |
 | 500 на `/search` | Часто несовпадение размерности FAISS — переиндекс на сервере |
 | Connection refused | `CONF_DOC_API_URL`, `docker compose ps` |

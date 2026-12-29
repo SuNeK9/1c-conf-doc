@@ -23,6 +23,29 @@ curl -s "$API/objects/Document/Отпуск?configuration=ЗарплатаИУп
 
 Ответ: `attributes_count`, `tabular_sections_count`, массив `chunks` с `chunk_index`.
 
+## Реквизиты объекта (структурированный API)
+
+```bash
+curl -s "$API/objects/Document/Отпуск/fields?configuration=ЗарплатаИУправлениеПерсоналомКОРП"
+
+curl -s "$API/objects/Document/Отпуск/fields/Организация?configuration=ЗарплатаИУправлениеПерсоналомКОРП"
+
+curl -s "$API/objects/Document/Отпуск/tabular-sections/Начисления?configuration=ЗарплатаИУправлениеПерсоналомКОРП"
+```
+
+## Управляемая форма
+
+```bash
+curl -s "$API/objects/Document/Отпуск/forms?configuration=ЗарплатаИУправлениеПерсоналомКОРП"
+
+curl -s "$API/objects/Document/Отпуск/forms/ФормаДокумента?configuration=ЗарплатаИУправлениеПерсоналомКОРП"
+
+# только видимые поля ввода
+curl -s "$API/objects/Document/Отпуск/forms/ФормаДокумента/elements?kind=InputField&visible=true&configuration=ЗарплатаИУправлениеПерсоналомКОРП"
+```
+
+Общая форма: `objects/CommonForm/ИмяФормы/forms/ИмяФормы/...` (`name` и `form_name` совпадают).
+
 ## Реквизиты — текст чанка
 
 ```bash

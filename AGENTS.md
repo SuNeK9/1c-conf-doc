@@ -17,8 +17,10 @@
 `skills/conf-doc-search/SKILL.md` — workflow поиска и углубления через MCP/API:
 
 1. `conf_doc_search` / `POST /search` — обзор
-2. `conf_doc_get_object` / `GET /objects/{type}/{name}` — карточка и чанки
-3. `conf_doc_get_object_chunk` / `GET /objects/.../chunks/{N}` — полный текст
+2. `conf_doc_get_object` / `GET /objects/{type}/{name}` — карточка (счётчики, список чанков)
+3. Структура объекта: `conf_doc_get_object_fields`, `conf_doc_get_object_field`, `conf_doc_get_tabular_section` — соответствующие `GET .../fields`, `.../fields/{field}`, `.../tabular-sections/{section}`
+4. Формы: `conf_doc_list_forms` → `conf_doc_get_form` (обзор без полного дерева) → `conf_doc_list_form_elements` / `conf_doc_get_form_table` / `conf_doc_get_form_element` / `conf_doc_get_form_attribute`
+5. `conf_doc_get_object_chunk` / `GET /objects/.../chunks/{N}` — полный текст markdown-чанка (справка, legacy-таблицы)
 
 Примеры: `skills/conf-doc-search/examples.md`
 

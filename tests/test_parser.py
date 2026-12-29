@@ -91,7 +91,10 @@ def test_parse_information_register() -> None:
     }
     assert obj.dimensions[0].type_repr == "CatalogRef.Сотрудники"
     assert obj.attributes == []
-    assert obj.resources == []
+    assert len(obj.resources) == 1
+    assert obj.resources[0].name == "КоличествоСтавок"
+    assert obj.resources[0].synonym == "Количество ставок"
+    assert obj.resources[0].type_repr == "xs:decimal"
 
 
 def test_parse_role_with_rights() -> None:

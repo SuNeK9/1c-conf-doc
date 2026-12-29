@@ -162,6 +162,185 @@ class ConfDocApiClient:
         result = self._request("GET", f"/objects/{object_type}/{name}", params=params or None)
         return cast(dict[str, Any], result)
 
+    def get_object_fields(
+        self,
+        object_type: str,
+        name: str,
+        *,
+        configuration: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        resolved = self._resolve_configuration(configuration)
+        if resolved:
+            params["configuration"] = resolved
+        path = f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}/fields"
+        result = self._request("GET", path, params=params or None)
+        return cast(dict[str, Any], result)
+
+    def get_object_field(
+        self,
+        object_type: str,
+        name: str,
+        field_name: str,
+        *,
+        configuration: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        resolved = self._resolve_configuration(configuration)
+        if resolved:
+            params["configuration"] = resolved
+        path = (
+            f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}"
+            f"/fields/{quote(field_name, safe='')}"
+        )
+        result = self._request("GET", path, params=params or None)
+        return cast(dict[str, Any], result)
+
+    def get_tabular_section(
+        self,
+        object_type: str,
+        name: str,
+        section_name: str,
+        *,
+        configuration: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        resolved = self._resolve_configuration(configuration)
+        if resolved:
+            params["configuration"] = resolved
+        path = (
+            f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}"
+            f"/tabular-sections/{quote(section_name, safe='')}"
+        )
+        result = self._request("GET", path, params=params or None)
+        return cast(dict[str, Any], result)
+
+    def list_forms(
+        self,
+        object_type: str,
+        name: str,
+        *,
+        configuration: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        resolved = self._resolve_configuration(configuration)
+        if resolved:
+            params["configuration"] = resolved
+        path = f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}/forms"
+        result = self._request("GET", path, params=params or None)
+        return cast(dict[str, Any], result)
+
+    def get_form(
+        self,
+        object_type: str,
+        name: str,
+        form_name: str,
+        *,
+        configuration: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        resolved = self._resolve_configuration(configuration)
+        if resolved:
+            params["configuration"] = resolved
+        path = (
+            f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}"
+            f"/forms/{quote(form_name, safe='')}"
+        )
+        result = self._request("GET", path, params=params or None)
+        return cast(dict[str, Any], result)
+
+    def list_form_elements(
+        self,
+        object_type: str,
+        name: str,
+        form_name: str,
+        *,
+        kind: str | None = None,
+        visible: bool | None = None,
+        q: str | None = None,
+        parent: str | None = None,
+        configuration: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        resolved = self._resolve_configuration(configuration)
+        if resolved:
+            params["configuration"] = resolved
+        if kind is not None:
+            params["kind"] = kind
+        if visible is not None:
+            params["visible"] = visible
+        if q is not None:
+            params["q"] = q
+        if parent is not None:
+            params["parent"] = parent
+        path = (
+            f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}"
+            f"/forms/{quote(form_name, safe='')}/elements"
+        )
+        result = self._request("GET", path, params=params or None)
+        return cast(dict[str, Any], result)
+
+    def get_form_element(
+        self,
+        object_type: str,
+        name: str,
+        form_name: str,
+        element_name: str,
+        *,
+        configuration: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        resolved = self._resolve_configuration(configuration)
+        if resolved:
+            params["configuration"] = resolved
+        path = (
+            f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}"
+            f"/forms/{quote(form_name, safe='')}/elements/{quote(element_name, safe='')}"
+        )
+        result = self._request("GET", path, params=params or None)
+        return cast(dict[str, Any], result)
+
+    def get_form_table(
+        self,
+        object_type: str,
+        name: str,
+        form_name: str,
+        table_name: str,
+        *,
+        configuration: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        resolved = self._resolve_configuration(configuration)
+        if resolved:
+            params["configuration"] = resolved
+        path = (
+            f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}"
+            f"/forms/{quote(form_name, safe='')}/tables/{quote(table_name, safe='')}"
+        )
+        result = self._request("GET", path, params=params or None)
+        return cast(dict[str, Any], result)
+
+    def get_form_attribute(
+        self,
+        object_type: str,
+        name: str,
+        form_name: str,
+        attribute_name: str,
+        *,
+        configuration: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        resolved = self._resolve_configuration(configuration)
+        if resolved:
+            params["configuration"] = resolved
+        path = (
+            f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}"
+            f"/forms/{quote(form_name, safe='')}"
+            f"/attributes/{quote(attribute_name, safe='')}"
+        )
+        result = self._request("GET", path, params=params or None)
+        return cast(dict[str, Any], result)
+
     def search_roles_by_object(
         self,
         object_name: str,
