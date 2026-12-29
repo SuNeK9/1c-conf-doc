@@ -33,7 +33,10 @@ def create_mcp_server(client: ConfDocApiClient | None = None) -> Any:
         "1c-conf-doc",
         instructions=(
             "Семантический поиск и детали метаданных конфигурации 1С через conf-doc API. "
-            "Workflow: list_configurations → search → get_object → get_object_chunk. "
+            "Workflow: list_configurations → search → get_object → list_forms → "
+            "get_form → get_form_table / get_form_element. "
+            "Для реквизитов, измерений и ресурсов регистров: get_object_fields. "
+            "Полный текст чанка: get_object_chunk. "
             "Для ролей и прав: search_roles_by_object (точный поиск по объекту), "
             "не векторный search. "
             "По умолчанию search обрезает text до 800 символов; "
@@ -166,6 +169,264 @@ def create_mcp_server(client: ConfDocApiClient | None = None) -> Any:
         try:
             with _client() as api:
                 return _dump(api.get_object(object_type, name, configuration=configuration))
+        except Exception as exc:  # noqa: BLE001
+            return _error_message(exc)
+
+    @mcp.tool()
+    def conf_doc_get_object_fields(
+        object_type: str,
+        name: str,
+        configuration: str | None = None,
+    ) -> JsonText:
+        """Реквизиты, измерения, ресурсы и табличные части объекта (типы, синонимы).
+
+        Args:
+            object_type: Тип метаданных (Document, Catalog, InformationRegister, …).
+            name: Имя объекта.
+            configuration: Имя конфигурации.
+        """
+        try:
+            with _client() as api:
+                return _dump(api.get_object_fields(object_type, name, configuration=configuration))
+        except Exception as exc:  # noqa: BLE001
+            return _error_message(exc)
+
+    @mcp.tool()
+    def conf_doc_get_object_field(
+        object_type: str,
+        name: str,
+        field_name: str,
+        configuration: str | None = None,
+    ) -> JsonText:
+        """Один реквизит/измерение/ресурс или табличная часть по имени.
+
+        Args:
+            object_type: Тип метаданных.
+            name: Имя объекта.
+            field_name: Имя поля или табличной части.
+            configuration: Имя конфигурации.
+        """
+        try:
+            with _client() as api:
+                return _dump(
+                    api.get_object_field(
+                        object_type,
+                        name,
+                        field_name,
+                        configuration=configuration,
+                    )
+                )
+        except Exception as exc:  # noqa: BLE001
+            return _error_message(exc)
+
+    @mcp.tool()
+    def conf_doc_get_tabular_section(
+        object_type: str,
+        name: str,
+        section_name: str,
+        configuration: str | None = None,
+    ) -> JsonText:
+        """Табличная часть объекта с реквизитами строки.
+
+        Args:
+            object_type: Тип метаданных.
+            name: Имя объекта.
+            section_name: Имя табличной части.
+            configuration: Имя конфигурации.
+        """
+        try:
+            with _client() as api:
+                return _dump(
+                    api.get_tabular_section(
+                        object_type,
+                        name,
+                        section_name,
+                        configuration=configuration,
+                    )
+                )
+        except Exception as exc:  # noqa: BLE001
+            return _error_message(exc)
+
+    @mcp.tool()
+    def conf_doc_list_forms(
+        object_type: str,
+        name: str,
+        configuration: str | None = None,
+    ) -> JsonText:
+        """Список управляемых форм объекта метаданных.
+
+        Args:
+            object_type: Тип метаданных (Document, Catalog, CommonForm, …).
+            name: Имя объекта; для CommonForm совпадает с именем формы.
+            configuration: Имя конфигурации.
+        """
+        try:
+            with _client() as api:
+                return _dump(api.list_forms(object_type, name, configuration=configuration))
+        except Exception as exc:  # noqa: BLE001
+            return _error_message(exc)
+
+    @mcp.tool()
+    def conf_doc_get_form(
+        object_type: str,
+        name: str,
+        form_name: str,
+        configuration: str | None = None,
+    ) -> JsonText:
+        """Обзор управляемой формы: таблицы, скрытые элементы, реквизиты, команды.
+
+        Без полного дерева элементов. Дальше: list_form_elements, get_form_table,
+        get_form_element, get_form_attribute.
+
+        Args:
+            object_type: Тип метаданных.
+            name: Имя объекта.
+            form_name: Имя формы; для CommonForm совпадает с name.
+            configuration: Имя конфигурации.
+        """
+        try:
+            with _client() as api:
+                return _dump(
+                    api.get_form(
+                        object_type,
+                        name,
+                        form_name,
+                        configuration=configuration,
+                    )
+                )
+        except Exception as exc:  # noqa: BLE001
+            return _error_message(exc)
+
+    @mcp.tool()
+    def conf_doc_list_form_elements(
+        object_type: str,
+        name: str,
+        form_name: str,
+        kind: str | None = None,
+        visible: bool | None = None,
+        q: str | None = None,
+        parent: str | None = None,
+        configuration: str | None = None,
+    ) -> JsonText:
+        """Список элементов формы с фильтрами kind, visible, q, parent.
+
+        Args:
+            object_type: Тип метаданных.
+            name: Имя объекта.
+            form_name: Имя формы.
+            kind: Тип элемента (Table, InputField, …).
+            visible: Фильтр видимости; не задан — все элементы.
+            q: Подстрока имени, заголовка или DataPath.
+            parent: Имя родительского элемента.
+            configuration: Имя конфигурации.
+        """
+        try:
+            with _client() as api:
+                return _dump(
+                    api.list_form_elements(
+                        object_type,
+                        name,
+                        form_name,
+                        kind=kind,
+                        visible=visible,
+                        q=q,
+                        parent=parent,
+                        configuration=configuration,
+                    )
+                )
+        except Exception as exc:  # noqa: BLE001
+            return _error_message(exc)
+
+    @mcp.tool()
+    def conf_doc_get_form_element(
+        object_type: str,
+        name: str,
+        form_name: str,
+        element_name: str,
+        configuration: str | None = None,
+    ) -> JsonText:
+        """Карточка элемента формы: видимость, DataPath, события, дочерние элементы.
+
+        Args:
+            object_type: Тип метаданных.
+            name: Имя объекта.
+            form_name: Имя формы.
+            element_name: Имя элемента формы.
+            configuration: Имя конфигурации.
+        """
+        try:
+            with _client() as api:
+                return _dump(
+                    api.get_form_element(
+                        object_type,
+                        name,
+                        form_name,
+                        element_name,
+                        configuration=configuration,
+                    )
+                )
+        except Exception as exc:  # noqa: BLE001
+            return _error_message(exc)
+
+    @mcp.tool()
+    def conf_doc_get_form_table(
+        object_type: str,
+        name: str,
+        form_name: str,
+        table_name: str,
+        configuration: str | None = None,
+    ) -> JsonText:
+        """Таблица формы: колонки, DataPath, видимость, командная панель.
+
+        Args:
+            object_type: Тип метаданных.
+            name: Имя объекта.
+            form_name: Имя формы.
+            table_name: Имя таблицы на форме.
+            configuration: Имя конфигурации.
+        """
+        try:
+            with _client() as api:
+                return _dump(
+                    api.get_form_table(
+                        object_type,
+                        name,
+                        form_name,
+                        table_name,
+                        configuration=configuration,
+                    )
+                )
+        except Exception as exc:  # noqa: BLE001
+            return _error_message(exc)
+
+    @mcp.tool()
+    def conf_doc_get_form_attribute(
+        object_type: str,
+        name: str,
+        form_name: str,
+        attribute_name: str,
+        configuration: str | None = None,
+    ) -> JsonText:
+        """Реквизит формы: тип и колонки (для таблиц значений).
+
+        Args:
+            object_type: Тип метаданных.
+            name: Имя объекта.
+            form_name: Имя формы.
+            attribute_name: Имя реквизита формы.
+            configuration: Имя конфигурации.
+        """
+        try:
+            with _client() as api:
+                return _dump(
+                    api.get_form_attribute(
+                        object_type,
+                        name,
+                        form_name,
+                        attribute_name,
+                        configuration=configuration,
+                    )
+                )
         except Exception as exc:  # noqa: BLE001
             return _error_message(exc)
 

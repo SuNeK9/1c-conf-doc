@@ -213,9 +213,21 @@ MCP-клиент (`conf-doc mcp`) — основной способ исполь
 | `conf_doc_list_configurations` | `GET /configurations` | Список конфигураций |
 | `conf_doc_search` | `POST /search` | Семантический поиск |
 | `conf_doc_list_objects` | `GET /objects` | Поиск по имени в SQLite |
-| `conf_doc_get_object` | `GET /objects/{type}/{name}` | Карточка объекта |
-| `conf_doc_get_object_chunk` | `GET /objects/.../chunks/{N}` | Полный текст чанка |
+| `conf_doc_get_object` | `GET /objects/{type}/{name}` | Карточка объекта (счётчики, чанки) |
+| `conf_doc_get_object_fields` | `GET /objects/{type}/{name}/fields` | Реквизиты, измерения, ресурсы, ТЧ (имена и типы) |
+| `conf_doc_get_object_field` | `GET .../fields/{field_name}` | Одно поле или заголовок ТЧ |
+| `conf_doc_get_tabular_section` | `GET .../tabular-sections/{section_name}` | Реквизиты строки табличной части |
+| `conf_doc_list_forms` | `GET .../forms` | Список управляемых форм объекта |
+| `conf_doc_get_form` | `GET .../forms/{form_name}` | Обзор формы (без полного дерева элементов) |
+| `conf_doc_list_form_elements` | `GET .../forms/{form_name}/elements` | Элементы формы (`kind`, `visible`, `q`, `parent`) |
+| `conf_doc_get_form_element` | `GET .../elements/{element_name}` | Карточка элемента |
+| `conf_doc_get_form_table` | `GET .../tables/{table_name}` | Таблица на форме (колонки, DataPath) |
+| `conf_doc_get_form_attribute` | `GET .../attributes/{attribute_name}` | Реквизит формы |
+| `conf_doc_get_object_chunk` | `GET /objects/.../chunks/{N}` | Полный текст чанка markdown |
+| `conf_doc_search_roles_by_object` | `GET /roles/by-object` | Роли с правами на объект |
 | `conf_doc_query` | `POST /query` | RAG-ответ (опционально; см. [Поиск и RAG](#поиск-и-rag-embeddings-vs-llm)) |
+
+**Углубление после поиска:** семантика (`search`) → карточка (`get_object`) → структура (`get_object_fields` / `get_object_field` / `get_tabular_section`) или формы (`list_forms` → `get_form` → элементы и таблицы). Form.xml читается из слота выгрузки по запросу; достаточно **«Обновить»** (XML в `output/exports/{Имя}/`), переиндексация FAISS для форм не нужна. Нет каталога выгрузки — HTTP **409** на чтении Form.xml. Подробно: [skill conf-doc-search](skills/conf-doc-search/SKILL.md).
 
 Локальная проверка:
 
@@ -243,8 +255,18 @@ Backend для MCP и CLI. После `conf-doc serve` (или `docker compose u
 | `POST /reindex` | *(устарел)* переиндексация |
 | `GET /objects?type=Catalog&configuration=...` | Поиск объектов в SQLite |
 | `GET /objects/{type}/{name}?configuration=...` | Карточка объекта, список чанков |
+| `GET /objects/{type}/{name}/fields` | Реквизиты и табличные части (SQLite) |
+| `GET /objects/{type}/{name}/fields/{field_name}` | Одно поле |
+| `GET /objects/{type}/{name}/tabular-sections/{section_name}` | Состав табличной части |
+| `GET /objects/{type}/{name}/forms` | Список управляемых форм |
+| `GET /objects/{type}/{name}/forms/{form_name}` | Обзор формы |
+| `GET .../forms/{form_name}/elements?kind=&visible=&q=&parent=` | Фильтруемый список элементов |
+| `GET .../forms/{form_name}/elements/{element_name}` | Элемент формы |
+| `GET .../forms/{form_name}/tables/{table_name}` | Таблица на форме |
+| `GET .../forms/{form_name}/attributes/{attribute_name}` | Реквизит формы |
 | `GET /objects/{type}/{name}/chunks/{index}?configuration=...` | Полный текст чанка |
 | `POST /search` | Семантический поиск: `{"query": "...", "full": false, "configuration": "..."}` |
+| `GET /roles/by-object?object_name=...` | Роли по правам на объект |
 | `POST /query` | RAG-ответ (нужен `llm.provider` в config на сервере) |
 
 OpenAPI: `{CONF_DOC_API_URL}/docs`

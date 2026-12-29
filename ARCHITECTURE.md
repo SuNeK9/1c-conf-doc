@@ -124,7 +124,7 @@ flowchart LR
 1. **Семантика** — запрос → вектор → FAISS `IndexFlatIP` (cosine через L2-normalize).
 2. **Лексика** — точное совпадение запроса с именем/синонимом объекта поднимает его в топ (`search_ranking.py`, `config_names.py`).
 3. **Дедупликация** — один лучший чанк на объект; предпочтение блокам «Справка».
-4. **Углубление** — `GET /objects/{type}/{name}` и `.../chunks/{index}` (или CLI `show`).
+4. **Углубление** — карточка `GET /objects/{type}/{name}`; структура — `.../fields`, `.../tabular-sections/...`; формы — `.../forms/...` (Form.xml из слота выгрузки по запросу); полный текст — `.../chunks/{index}` (CLI `show`).
 
 ## Хранение данных
 
@@ -377,8 +377,23 @@ FastAPI-приложение (`api/app.py`) держит один экземпл
 | GET | `/objects` | Поиск объектов по имени (SQLite) |
 | GET | `/objects/{type}/{name}` | Карточка + список чанков |
 | GET | `/objects/{type}/{name}/chunks/{i}` | Текст чанка |
+| GET | `/objects/{type}/{name}/fields` | Реквизиты и табличные части (SQLite) |
+| GET | `/objects/{type}/{name}/fields/{field}` | Одно поле |
+| GET | `/objects/{type}/{name}/tabular-sections/{section}` | Состав табличной части |
+| GET | `/objects/{type}/{name}/forms` | Список управляемых форм |
+| GET | `/objects/{type}/{name}/forms/{form}` | Обзор формы (без полного дерева элементов) |
+| GET | `.../forms/{form}/elements` | Список элементов (`kind`, `visible`, `q`, `parent`) |
+| GET | `.../forms/{form}/elements/{element}` | Карточка элемента |
+| GET | `.../forms/{form}/tables/{table}` | Таблица на форме |
+| GET | `.../forms/{form}/attributes/{attr}` | Реквизит формы |
 | POST | `/search` | Семантический поиск (`full`, `object_type`) |
 | POST | `/query` | RAG + LLM (если `llm.provider` ≠ `none`) |
+
+### Drill-down: метаданные и формы
+
+- **Реквизиты и ТЧ** отдаются из SQLite (`attributes`, `tabular_sections`) — заполняются при индексации (**«Обновить»**).
+- **Управляемые формы** читаются из XML выгрузки в `output/exports/{Имя}/` при запросе к `/forms/{form_name}` и вложенным путям; отдельная переиндексация FAISS для Form.xml не нужна, но каталог выгрузки должен существовать (иначе **409**). `GET .../forms` возвращает имена форм из метаданных объекта.
+- MCP-зеркало: `conf_doc_get_object_fields`, `conf_doc_list_forms`, `conf_doc_get_form`, … — см. `mcp/server.py` и [skills/conf-doc-search/SKILL.md](skills/conf-doc-search/SKILL.md).
 
 **Удалённый доступ:** клиенты и AI-агенты используют только API (`CONF_DOC_API_URL`). База и файлы индекса — на сервере. См. `skills/conf-doc-search/SKILL.md`.
 
@@ -422,7 +437,7 @@ FastAPI-приложение (`api/app.py`) держит один экземпл
 
 ### Клиенты без LLM
 
-MCP (`conf_doc_query`) и skill `conf-doc-search` рассчитаны на API-only доступ. Для агентов в Cursor достаточно `/search` + `/objects/.../chunks/...` — ответ формирует сам агент. `/query` нужен, когда готовый RAG-ответ должен выдавать сервер conf-doc.
+MCP (`conf_doc_query`) и skill `conf-doc-search` рассчитаны на API-only доступ. Для агентов в Cursor основной путь: `/search` → `/objects/.../fields` и `/objects/.../forms/...` (или `/chunks/...` для справки и legacy-markdown). `/query` нужен, когда готовый RAG-ответ должен выдавать сервер conf-doc.
 
 Подробнее для пользователей: [README.md — Поиск и RAG](README.md#поиск-и-rag-embeddings-vs-llm).
 

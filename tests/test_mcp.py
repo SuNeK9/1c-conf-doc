@@ -126,5 +126,98 @@ def test_mcp_tools_registered() -> None:
         "conf_doc_get_object",
         "conf_doc_get_object_chunk",
         "conf_doc_query",
+        "conf_doc_get_object_fields",
+        "conf_doc_get_object_field",
+        "conf_doc_get_tabular_section",
+        "conf_doc_list_forms",
+        "conf_doc_get_form",
+        "conf_doc_list_form_elements",
+        "conf_doc_get_form_element",
+        "conf_doc_get_form_table",
+        "conf_doc_get_form_attribute",
     }
     assert expected <= tool_names
+
+
+def test_client_object_fields_and_tabular_section(api_client: ConfDocApiClient) -> None:
+    fields = api_client.get_object_fields("Catalog", "Номенклатура")
+    assert any(a["name"] == "Артикул" for a in fields["attributes"])
+    assert any(s["name"] == "ДополнительныеРеквизиты" for s in fields["tabular_sections"])
+
+    reg = api_client.get_object_fields(
+        "InformationRegister",
+        "КадроваяИсторияСотрудников",
+    )
+    assert any(r["name"] == "КоличествоСтавок" for r in reg["resources"])
+    assert len(reg["dimensions"]) >= 5
+
+    resource = api_client.get_object_field(
+        "InformationRegister",
+        "КадроваяИсторияСотрудников",
+        "КоличествоСтавок",
+    )
+    assert resource["kind"] == "resource"
+
+    section = api_client.get_tabular_section(
+        "Catalog",
+        "Номенклатура",
+        "ДополнительныеРеквизиты",
+    )
+    assert any(a["name"] == "Значение" for a in section["attributes"])
+
+
+def test_client_forms_drilldown(api_client: ConfDocApiClient) -> None:
+    forms = api_client.list_forms("Catalog", "Номенклатура")
+    assert any(f["name"] == "ФормаЭлемента" for f in forms["forms"])
+
+    overview = api_client.get_form("Catalog", "Номенклатура", "ФормаЭлемента")
+    assert overview["form_name"] == "ФормаЭлемента"
+    table = next(t for t in overview["tables"] if t["name"] == "ОстаткиТоваров")
+    assert table["visible"] is False
+
+    hidden = api_client.list_form_elements(
+        "Catalog",
+        "Номенклатура",
+        "ФормаЭлемента",
+        visible=False,
+    )
+    assert any(e["name"] == "ОстаткиТоваров" for e in hidden["elements"])
+
+    element = api_client.get_form_element(
+        "Catalog",
+        "Номенклатура",
+        "ФормаЭлемента",
+        "Артикул",
+    )
+    assert element["name"] == "Артикул"
+    assert element["kind"] == "InputField"
+
+    table_payload = api_client.get_form_table(
+        "Catalog",
+        "Номенклатура",
+        "ФормаЭлемента",
+        "ОстаткиТоваров",
+    )
+    assert table_payload["name"] == "ОстаткиТоваров"
+    assert len(table_payload["columns"]) >= 2
+
+    attribute = api_client.get_form_attribute(
+        "Catalog",
+        "Номенклатура",
+        "ФормаЭлемента",
+        "ОстаткиТоваров",
+    )
+    assert attribute["name"] == "ОстаткиТоваров"
+    col_names = {c["name"] for c in attribute["columns"]}
+    assert "Склад" in col_names
+
+
+def test_client_form_element_not_found(api_client: ConfDocApiClient) -> None:
+    with pytest.raises(ConfDocApiError) as exc_info:
+        api_client.get_form_element(
+            "Catalog",
+            "Номенклатура",
+            "ФормаЭлемента",
+            "НетТакогоЭлемента",
+        )
+    assert exc_info.value.status_code == 404

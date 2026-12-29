@@ -59,7 +59,20 @@ from onec_conf_doc.export_slot import (
     slot_import_source_path,
     validate_slot_name,
 )
+from onec_conf_doc.metadata.forms import (
+    BoundExportRequired,
+    load_managed_form,
+    object_form_names,
+    resolve_form_export_root,
+)
+from onec_conf_doc.metadata.object_fields import (
+    find_object_field,
+    name_list_from_fields,
+    object_fields_payload,
+    tabular_section_payload,
+)
 from onec_conf_doc.metadata.odata import build_odata_fields_payload
+from onec_conf_doc.parser.form_parser import FormIndex, FormParseError
 from onec_conf_doc.rag.embeddings import create_embedding_provider
 from onec_conf_doc.rag.faiss_index import FaissIndex
 from onec_conf_doc.rag.pipeline import Pipeline
@@ -195,6 +208,67 @@ def _configuration_summary(
 
 def _indexed_embedding_model(config, configuration_name: str) -> str | None:
     return FaissIndex.read_stored_model(config.vectors_dir_for(configuration_name))
+
+
+def _object_not_found(configuration_name: str, object_type: str, name: str) -> HTTPException:
+    return HTTPException(
+        status_code=404,
+        detail=f"Object not found: {configuration_name} / {object_type}.{name}",
+    )
+
+
+def _require_object_detail(
+    pipeline: Pipeline,
+    object_type: str,
+    name: str,
+) -> tuple[str, dict[str, Any]]:
+    cfg = pipeline.active_configuration
+    detail = pipeline.indexer.get_object_detail(
+        object_type,
+        name,
+        config_id=cfg.id,
+    )
+    if detail is None:
+        raise _object_not_found(cfg.name, object_type, name)
+    return cfg.name, detail
+
+
+def _source_xml_from_detail(detail: dict[str, Any]) -> str:
+    obj_row = detail.get("object")
+    if isinstance(obj_row, dict):
+        return str(obj_row.get("source_xml") or "")
+    return ""
+
+
+def _form_export_root(config: AppConfig, pipeline: Pipeline) -> Path:
+    stored = pipeline.active_configuration.export_path
+    try:
+        return resolve_form_export_root(stored, fallback_source=config.source)
+    except BoundExportRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _load_form_index(
+    config: AppConfig,
+    pipeline: Pipeline,
+    object_type: str,
+    name: str,
+    form_name: str,
+) -> FormIndex:
+    _require_object_detail(pipeline, object_type, name)
+    export_root = _form_export_root(config, pipeline)
+    cfg_name = pipeline.active_configuration.name
+    try:
+        return load_managed_form(export_root, object_type, name, form_name)
+    except FormParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=(f"Form not found: {cfg_name} / {object_type}.{name} form={form_name}"),
+        ) from exc
 
 
 def _embedding_index_status(config, configuration_name: str) -> str:
@@ -921,6 +995,214 @@ def create_router() -> APIRouter:
                     )
         return results
 
+    @router.get("/objects/{object_type}/{name}/fields/{field_name}")
+    def get_object_field(
+        object_type: str,
+        name: str,
+        field_name: str,
+        request: Request,
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        cfg = pipeline.active_configuration
+        fields_data = pipeline.indexer.get_object_fields(
+            object_type,
+            name,
+            config_id=cfg.id,
+        )
+        if fields_data is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Object not found: {cfg.name} / {object_type}.{name}",
+            )
+        found = find_object_field(fields_data, field_name)
+        if found is None:
+            raise HTTPException(
+                status_code=404,
+                detail=(f"Field not found: {cfg.name} / {object_type}.{name} field={field_name}"),
+            )
+        return found
+
+    @router.get("/objects/{object_type}/{name}/fields")
+    def get_object_fields(
+        object_type: str,
+        name: str,
+        request: Request,
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        cfg = pipeline.active_configuration
+        fields_data = pipeline.indexer.get_object_fields(
+            object_type,
+            name,
+            config_id=cfg.id,
+        )
+        if fields_data is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Object not found: {cfg.name} / {object_type}.{name}",
+            )
+        return object_fields_payload(object_type, name, fields_data)
+
+    @router.get("/objects/{object_type}/{name}/tabular-sections/{section_name}")
+    def get_tabular_section(
+        object_type: str,
+        name: str,
+        section_name: str,
+        request: Request,
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        cfg = pipeline.active_configuration
+        fields_data = pipeline.indexer.get_object_fields(
+            object_type,
+            name,
+            config_id=cfg.id,
+        )
+        if fields_data is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Object not found: {cfg.name} / {object_type}.{name}",
+            )
+        section = tabular_section_payload(fields_data, section_name)
+        if section is None:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"Tabular section not found: {cfg.name} / "
+                    f"{object_type}.{name} section={section_name}"
+                ),
+            )
+        return section
+
+    @router.get("/objects/{object_type}/{name}/forms/{form_name}/elements/{element_name}")
+    def get_form_element(
+        object_type: str,
+        name: str,
+        form_name: str,
+        element_name: str,
+        request: Request,
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        config = get_config(request)
+        index = _load_form_index(config, pipeline, object_type, name, form_name)
+        card = index.get_element(element_name)
+        if card is None:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"Form element not found: {pipeline.active_configuration.name} / "
+                    f"{object_type}.{name} form={form_name} element={element_name}"
+                ),
+            )
+        return card
+
+    @router.get("/objects/{object_type}/{name}/forms/{form_name}/elements")
+    def list_form_elements(
+        object_type: str,
+        name: str,
+        form_name: str,
+        request: Request,
+        kind: str | None = Query(default=None),
+        visible: bool | None = Query(default=None),
+        q: str | None = Query(default=None),
+        parent: str | None = Query(default=None),
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        config = get_config(request)
+        index = _load_form_index(config, pipeline, object_type, name, form_name)
+        return {
+            "form_name": form_name,
+            "elements": index.list_elements(
+                kind=kind,
+                visible=visible,
+                q=q,
+                parent=parent,
+            ),
+        }
+
+    @router.get("/objects/{object_type}/{name}/forms/{form_name}/tables/{table_name}")
+    def get_form_table(
+        object_type: str,
+        name: str,
+        form_name: str,
+        table_name: str,
+        request: Request,
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        config = get_config(request)
+        index = _load_form_index(config, pipeline, object_type, name, form_name)
+        table = index.get_table(table_name)
+        if table is None:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"Form table not found: {pipeline.active_configuration.name} / "
+                    f"{object_type}.{name} form={form_name} table={table_name}"
+                ),
+            )
+        return table
+
+    @router.get("/objects/{object_type}/{name}/forms/{form_name}/attributes/{attribute_name}")
+    def get_form_attribute(
+        object_type: str,
+        name: str,
+        form_name: str,
+        attribute_name: str,
+        request: Request,
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        config = get_config(request)
+        index = _load_form_index(config, pipeline, object_type, name, form_name)
+        attribute = index.get_attribute(attribute_name)
+        if attribute is None:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"Form attribute not found: {pipeline.active_configuration.name} / "
+                    f"{object_type}.{name} form={form_name} attribute={attribute_name}"
+                ),
+            )
+        return attribute
+
+    @router.get("/objects/{object_type}/{name}/forms/{form_name}")
+    def get_form(
+        object_type: str,
+        name: str,
+        form_name: str,
+        request: Request,
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        config = get_config(request)
+        index = _load_form_index(config, pipeline, object_type, name, form_name)
+        payload: dict[str, Any] = {
+            "object_type": object_type,
+            "name": name,
+            "form_name": form_name,
+        }
+        payload.update(index.overview())
+        return payload
+
+    @router.get("/objects/{object_type}/{name}/forms")
+    def list_forms(
+        object_type: str,
+        name: str,
+        request: Request,
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        _, detail = _require_object_detail(pipeline, object_type, name)
+        return {
+            "object_type": object_type,
+            "name": name,
+            "forms": object_form_names(object_type, name, _source_xml_from_detail(detail)),
+        }
+
     @router.get("/objects/{object_type}/{name}")
     def get_object(
         object_type: str,
@@ -940,6 +1222,22 @@ def create_router() -> APIRouter:
                 status_code=404,
                 detail=f"Object not found: {cfg.name} / {object_type}.{name}",
             )
+        fields_data = pipeline.indexer.get_object_fields(
+            object_type,
+            name,
+            config_id=cfg.id,
+        )
+        if fields_data is not None:
+            detail.update(name_list_from_fields(fields_data))
+        else:
+            detail["attributes"] = []
+            detail["dimensions"] = []
+            detail["resources"] = []
+        obj_row = detail.get("object")
+        source_xml = ""
+        if isinstance(obj_row, dict):
+            source_xml = str(obj_row.get("source_xml") or "")
+        detail["forms"] = object_form_names(object_type, name, source_xml)
         return detail
 
     @router.get("/objects/{object_type}/{name}/chunks/{chunk_index}")
