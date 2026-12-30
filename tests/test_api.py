@@ -106,6 +106,55 @@ def test_api_health_and_objects(tmp_path) -> None:
     assert reindex_source.json()["configuration_name"] == "ТестоваяКонфигурация"
 
 
+def test_delete_configuration_rejects_path_traversal(tmp_path) -> None:
+    output = tmp_path / "output"
+    (output / "db").mkdir(parents=True)
+    (output / "docs").mkdir()
+    sentinel = output / "keep-me.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+    docs_page = output / "docs" / "page.md"
+    docs_page.write_text("docs", encoding="utf-8")
+    cfg = AppConfig(source=FIXTURES, output=output)
+    client = TestClient(create_app(cfg))
+
+    parent = client.delete("/configurations/%2e%2e")
+    current = client.delete("/configurations/%2e")
+    assert parent.status_code == 400
+    assert current.status_code == 400
+    assert sentinel.is_file()
+    assert (output / "db").is_dir()
+    assert docs_page.is_file()
+
+
+def test_api_rejects_untrusted_host_and_foreign_origin(tmp_path) -> None:
+    cfg = AppConfig(source=FIXTURES, output=tmp_path / "output")
+    client = TestClient(create_app(cfg))
+
+    bad_host = client.get("/health", headers={"host": "evil.example"})
+    assert bad_host.status_code == 400
+
+    foreign_origin = client.post(
+        "/reindex",
+        json={"skip_embeddings": True},
+        headers={"Origin": "http://evil.example"},
+    )
+    assert foreign_origin.status_code == 403
+
+    same_origin = client.post(
+        "/reindex",
+        json={"skip_embeddings": True},
+        headers={"Origin": "http://testserver"},
+    )
+    assert same_origin.status_code == 200
+
+    import_foreign = client.post(
+        f"/configurations/{CONFIG}/import",
+        files={"file": ("export.zip", b"not-a-zip", "application/zip")},
+        headers={"Origin": "http://evil.example"},
+    )
+    assert import_foreign.status_code == 403
+
+
 def test_delete_configuration(tmp_path) -> None:
     output = tmp_path / "output"
     cfg = AppConfig(source=FIXTURES, output=output)

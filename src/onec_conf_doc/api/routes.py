@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from onec_conf_doc import __version__
 from onec_conf_doc.api.embeddings_settings import (
+    EmbeddingsSettingsError,
     EmbeddingsSettingsUpdate,
     apply_configuration_embeddings,
     merge_embeddings_settings,
@@ -508,11 +509,17 @@ def create_router() -> APIRouter:
             remove_files,
             async_job,
         )
+        try:
+            name = validate_slot_name(name)
+        except ExportSlotError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if async_job:
             job = start_delete_job(jobs, pipeline, name, remove_files=remove_files)
             return {"job_id": job.id, "status": JobStatus.PENDING.value}
         try:
             result = pipeline.delete_configuration(name, remove_files=remove_files)
+        except ExportSlotError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except ValueError as exc:
             logger.warning("Конфигурация не найдена: %s", name)
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -783,14 +790,17 @@ def create_router() -> APIRouter:
         except (UploadError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        _maybe_save_index_embeddings(
-            config,
-            pipeline,
-            detected.name,
-            body.embeddings,
-            skip_embeddings=body.skip_embeddings,
-            config_path=get_config_path(request),
-        )
+        try:
+            _maybe_save_index_embeddings(
+                config,
+                pipeline,
+                detected.name,
+                body.embeddings,
+                skip_embeddings=body.skip_embeddings,
+                config_path=get_config_path(request),
+            )
+        except EmbeddingsSettingsError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         job = start_path_index(
             jobs,
@@ -1304,7 +1314,10 @@ def create_router() -> APIRouter:
         config = get_config(request)
         pipeline = get_pipeline(request)
         current = _effective_embeddings_config(config, configuration)
-        updated = merge_embeddings_settings(current, body)
+        try:
+            updated = merge_embeddings_settings(current, body)
+        except EmbeddingsSettingsError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if configuration:
             config.configuration_embeddings[configuration] = updated
             pipeline.reset_embedding_provider(configuration)
@@ -1337,7 +1350,10 @@ def create_router() -> APIRouter:
     ) -> dict[str, Any]:
         config = get_config(request)
         current = _effective_embeddings_config(config, configuration)
-        candidate = merge_embeddings_settings(current, body)
+        try:
+            candidate = merge_embeddings_settings(current, body)
+        except EmbeddingsSettingsError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
             provider = create_embedding_provider(candidate)
             vector = provider.embed_query("connection test")

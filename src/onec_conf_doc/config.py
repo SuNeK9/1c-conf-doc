@@ -37,8 +37,9 @@ class LLMConfig(BaseModel):
 
 
 class APIConfig(BaseModel):
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 8000
+    allowed_hosts: list[str] = Field(default_factory=list)
 
 
 class AppConfig(BaseModel):

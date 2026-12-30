@@ -706,6 +706,7 @@ def start_delete_job(
     *,
     remove_files: bool = True,
 ) -> Job:
+    name = validate_slot_name(name)
     job = store.create(JobType.DELETE, source=name, configuration_name=name)
     store._append_log(job, f"Запуск удаления: {name}")
 

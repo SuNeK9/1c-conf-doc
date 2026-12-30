@@ -7,7 +7,7 @@ services:
       args:
         EXTRAS: embeddings,openai
     ports:
-      - "${CONF_DOC_PORT:-8050}:8000"
+      - "127.0.0.1:${CONF_DOC_PORT:-8050}:8000"
     volumes:
       - ${CONF_DOC_EXPORT:-./data/export}:/data/export:ro
       - ./output:/data/output

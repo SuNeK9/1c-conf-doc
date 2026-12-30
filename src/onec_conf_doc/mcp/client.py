@@ -159,7 +159,8 @@ class ConfDocApiClient:
         resolved = self._resolve_configuration(configuration)
         if resolved:
             params["configuration"] = resolved
-        result = self._request("GET", f"/objects/{object_type}/{name}", params=params or None)
+        path = f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}"
+        result = self._request("GET", path, params=params or None)
         return cast(dict[str, Any], result)
 
     def get_object_fields(
@@ -373,7 +374,7 @@ class ConfDocApiClient:
         resolved = self._resolve_configuration(configuration)
         if resolved:
             params["configuration"] = resolved
-        path = f"/objects/{object_type}/{name}/chunks/{chunk_index}"
+        path = f"/objects/{quote(object_type, safe='')}/{quote(name, safe='')}/chunks/{chunk_index}"
         result = self._request("GET", path, params=params or None)
         return cast(dict[str, Any], result)
 

@@ -36,7 +36,7 @@ docker compose run --rm conf-doc index
 
 Проверка: `http://localhost:8050/health` (Docker). Локальная отладка: `conf-doc serve` на порту **8000**.
 
-**Веб-интерфейс:** `http://localhost:8050/` (Docker) или `http://localhost:8000/` (локально) — статус сервера, конфигурации (таблица + **Управление** на странице `/configuration/{Имя}`), семантический поиск, задачи. Не открывайте порт наружу без reverse proxy и аутентификации.
+**Веб-интерфейс:** `http://localhost:8050/` (Docker) или `http://localhost:8000/` (локально) — статус сервера, конфигурации (таблица + **Управление** на странице `/configuration/{Имя}`), семантический поиск, задачи. Локальный `conf-doc serve` слушает `127.0.0.1`; Docker публикует порт только на `127.0.0.1`. Не открывайте порт наружу без reverse proxy и аутентификации.
 
 Локально без Docker: `pip install -e ".[embeddings]"`, `conf-doc index`, `conf-doc serve`.
 
@@ -83,7 +83,7 @@ Backend для MCP: контейнер с API и локальными эмбед
 
 Тома: `data/export` (read-only staging), `output` (хранилища `exports/`, markdown, FAISS, SQLite), `config.yaml`, кэш моделей (`model-cache`). OpenAPI: `http://localhost:8050/docs`.
 
-Порт на хосте задаётся через `CONF_DOC_PORT` (по умолчанию **8050**), внутри контейнера API слушает 8000 — не пересекается с локальным `conf-doc serve --port 8000`.
+Порт на хосте задаётся через `CONF_DOC_PORT` (по умолчанию **8050**) и публикуется только на `127.0.0.1`. Внутри контейнера API слушает `0.0.0.0:8000` — не пересекается с локальным `conf-doc serve --port 8000`.
 
 Сборка по умолчанию включает пакет `openai` (`EXTRAS=embeddings,openai`), но дефолтный провайдер эмбеддингов — локальный `sentence_transformers`; OpenAI включается в `config.yaml` или в мастере индексации. Только локальные модели в образе: `docker compose build --build-arg EXTRAS=embeddings`.
 
