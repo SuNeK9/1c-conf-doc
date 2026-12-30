@@ -119,7 +119,6 @@ def test_mcp_tools_registered() -> None:
     expected = {
         "conf_doc_health",
         "conf_doc_list_configurations",
-        "conf_doc_delete_configuration",
         "conf_doc_search",
         "conf_doc_search_roles_by_object",
         "conf_doc_list_objects",
@@ -137,6 +136,29 @@ def test_mcp_tools_registered() -> None:
         "conf_doc_get_form_attribute",
     }
     assert expected <= tool_names
+    assert "conf_doc_delete_configuration" not in tool_names
+
+
+def test_client_quotes_object_name_in_path() -> None:
+    captured: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request.url.raw_path.decode("ascii"))
+        return httpx.Response(404, json={"detail": "not found"}, request=request)
+
+    http = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://testserver")
+    client = ConfDocApiClient("http://testserver")
+    client._client = http
+    with pytest.raises(ConfDocApiError):
+        client.get_object("Document", "../../logs")
+    with pytest.raises(ConfDocApiError):
+        client.get_object_chunk("Document", "../../settings/embeddings", 0)
+    http.close()
+
+    assert captured[0].startswith("/objects/Document/..%2F..%2Flogs")
+    assert captured[1].startswith("/objects/Document/..%2F..%2Fsettings%2Fembeddings/chunks/0")
+    assert not captured[0].startswith("/logs")
+    assert not captured[1].startswith("/settings/")
 
 
 def test_client_object_fields_and_tabular_section(api_client: ConfDocApiClient) -> None:

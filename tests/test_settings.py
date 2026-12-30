@@ -225,3 +225,60 @@ def test_embeddings_connection_test_uses_saved_api_key(tmp_path, monkeypatch) ->
     )
     assert response.status_code == 200
     assert seen_keys == ["saved-key"]
+
+
+def test_embeddings_connection_test_rejects_saved_key_for_other_base_url(
+    tmp_path, monkeypatch
+) -> None:
+    seen_keys: list[str | None] = []
+
+    class FakeProvider:
+        dimension = 384
+
+        def embed_query(self, text: str) -> list[float]:
+            return [0.0] * self.dimension
+
+    def fake_factory(config):
+        seen_keys.append(config.openai_api_key)
+        return FakeProvider()
+
+    monkeypatch.setattr(
+        "onec_conf_doc.api.routes.create_embedding_provider",
+        fake_factory,
+    )
+    config_path = tmp_path / "config.yaml"
+    cfg = AppConfig(
+        source=FIXTURES,
+        output=tmp_path / "output",
+        embeddings={
+            "provider": "openai",
+            "model": "text-embedding-3-small",
+            "base_url": "https://api.openai.com/v1",
+            "openai_api_key": "saved-key",
+        },
+    )
+    save_config(cfg, config_path)
+    client = TestClient(create_app(cfg, config_path=config_path))
+
+    response = client.post(
+        "/settings/embeddings/test",
+        json={
+            "provider": "openai",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9999/v1",
+        },
+    )
+    assert response.status_code == 400
+    assert "ключ" in response.json()["detail"].lower()
+    assert seen_keys == []
+
+    saved = client.put(
+        "/settings/embeddings",
+        json={
+            "provider": "openai",
+            "model": "text-embedding-3-small",
+            "base_url": "http://127.0.0.1:9999/v1",
+        },
+    )
+    assert saved.status_code == 400
+    assert load_config(config_path).embeddings.openai_api_key == "saved-key"

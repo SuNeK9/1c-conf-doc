@@ -13,6 +13,10 @@ if TYPE_CHECKING:
     from onec_conf_doc.rag.pipeline import Pipeline
 
 
+class EmbeddingsSettingsError(ValueError):
+    """Cannot reuse a saved API key for a different provider or base URL."""
+
+
 class EmbeddingsSettingsUpdate(BaseModel):
     provider: Literal["openai", "ollama", "sentence_transformers"]
     model: str = Field(..., min_length=1)
@@ -22,12 +26,40 @@ class EmbeddingsSettingsUpdate(BaseModel):
     openai_api_key: str | None = None
 
 
+def _normalize_base_url(url: str | None) -> str | None:
+    if url is None:
+        return None
+    stripped = url.strip().rstrip("/")
+    return stripped or None
+
+
+def _submitted_api_key(body: EmbeddingsSettingsUpdate) -> str | None:
+    api_key = body.openai_api_key
+    if not api_key or str(api_key).strip() in {"", "***"}:
+        return None
+    return str(api_key).strip()
+
+
+def _same_openai_endpoint(current: EmbeddingsConfig, body: EmbeddingsSettingsUpdate) -> bool:
+    return current.provider == body.provider and _normalize_base_url(
+        current.base_url
+    ) == _normalize_base_url(body.base_url)
+
+
 def merge_embeddings_settings(
     current: EmbeddingsConfig,
     body: EmbeddingsSettingsUpdate,
 ) -> EmbeddingsConfig:
-    api_key = body.openai_api_key
-    if not api_key or str(api_key).strip() in {"", "***"}:
+    submitted_key = _submitted_api_key(body)
+    api_key: str | None
+    if submitted_key is not None:
+        api_key = submitted_key
+    elif _same_openai_endpoint(current, body):
+        api_key = current.openai_api_key
+    elif body.provider == "openai":
+        msg = "Смена провайдера или адреса API требует указать ключ заново"
+        raise EmbeddingsSettingsError(msg)
+    else:
         api_key = current.openai_api_key
     return EmbeddingsConfig(
         provider=body.provider,

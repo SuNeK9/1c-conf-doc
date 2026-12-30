@@ -15,7 +15,7 @@ import numpy as np
 
 from onec_conf_doc.config import AppConfig, EmbeddingsConfig
 from onec_conf_doc.export_detect import detect_export_configuration, validate_expected_configuration
-from onec_conf_doc.export_slot import slot_has_export
+from onec_conf_doc.export_slot import slot_has_export, validate_slot_name
 from onec_conf_doc.markdown.generator import write_markdown
 from onec_conf_doc.parser.scanner import scan_export
 from onec_conf_doc.parser.xml_parser import parse_metadata_file
@@ -166,9 +166,10 @@ class Pipeline:
                 progress_callback=progress_callback,
             )
 
-        docs_dir = self.config.docs_dir_for(cfg.name)
-        vectors_dir = self.config.vectors_dir_for(cfg.name)
-        export_dir = self.config.export_dir_for(cfg.name)
+        slot_name = validate_slot_name(cfg.name)
+        docs_dir = self.config.docs_dir_for(slot_name)
+        vectors_dir = self.config.vectors_dir_for(slot_name)
+        export_dir = self.config.export_dir_for(slot_name)
         objects_count = cfg.objects_count
 
         report(f"Удаление конфигурации «{cfg.name}» (объектов: {objects_count})")
@@ -180,21 +181,21 @@ class Pipeline:
         export_removed = False
         if remove_files:
             report(f"Удаление markdown: {docs_dir}")
-            docs_removed = _remove_tree(docs_dir)
+            docs_removed = _remove_tree_inside(docs_dir, self.config.output / "docs")
             if docs_removed:
                 report("Markdown удалён")
             else:
                 report("Markdown не найден на диске")
 
             report(f"Удаление FAISS: {vectors_dir}")
-            vectors_removed = _remove_tree(vectors_dir)
+            vectors_removed = _remove_tree_inside(vectors_dir, self.config.output / "vectors")
             if vectors_removed:
                 report("FAISS удалён")
             else:
                 report("FAISS не найден на диске")
 
             report(f"Удаление выгрузки: {export_dir}")
-            export_removed = _remove_tree(export_dir)
+            export_removed = _remove_tree_inside(export_dir, self.config.exports_dir())
             if export_removed:
                 report("Выгрузка удалена")
             else:
@@ -228,6 +229,7 @@ class Pipeline:
             if progress_callback is not None:
                 progress_callback(msg)
 
+        name = validate_slot_name(name)
         export_dir = self.config.export_dir_for(name)
         docs_dir = self.config.docs_dir_for(name)
         vectors_dir = self.config.vectors_dir_for(name)
@@ -244,13 +246,13 @@ class Pipeline:
         if remove_files:
             if docs_dir.is_dir():
                 report(f"Удаление markdown: {docs_dir}")
-                docs_removed = _remove_tree(docs_dir)
+                docs_removed = _remove_tree_inside(docs_dir, self.config.output / "docs")
             if vectors_dir.is_dir():
                 report(f"Удаление FAISS: {vectors_dir}")
-                vectors_removed = _remove_tree(vectors_dir)
+                vectors_removed = _remove_tree_inside(vectors_dir, self.config.output / "vectors")
             if export_dir.is_dir():
                 report(f"Удаление выгрузки: {export_dir}")
-                export_removed = _remove_tree(export_dir)
+                export_removed = _remove_tree_inside(export_dir, self.config.exports_dir())
                 if export_removed:
                     report("Слот выгрузки удалён")
         report(f"Слот «{name}» удалён")
@@ -768,8 +770,19 @@ class Pipeline:
         }
 
 
-def _remove_tree(path: Path) -> bool:
-    if path.is_dir():
-        shutil.rmtree(path)
+def _assert_path_inside_parent(path: Path, parent: Path) -> Path:
+    """Return resolved path if it is a strict subdirectory of parent."""
+    resolved = path.resolve()
+    parent_resolved = parent.resolve()
+    if resolved == parent_resolved or not resolved.is_relative_to(parent_resolved):
+        msg = f"Отказ удалять путь вне каталога слота: {path}"
+        raise ValueError(msg)
+    return resolved
+
+
+def _remove_tree_inside(path: Path, parent: Path) -> bool:
+    resolved = _assert_path_inside_parent(path, parent)
+    if resolved.is_dir():
+        shutil.rmtree(resolved)
         return True
     return False
