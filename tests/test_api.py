@@ -35,9 +35,9 @@ def test_api_health_and_objects(tmp_path) -> None:
 
     reindex_force = client.post("/reindex", json={"skip_embeddings": True, "force": True})
     assert reindex_force.status_code == 200
-    assert reindex_force.json()["chunks_rebuilt"] == 6
+    assert reindex_force.json()["chunks_rebuilt"] == 15
     assert reindex.json()["configuration_name"] == "ТестоваяКонфигурация"
-    assert reindex.json()["objects_total"] == 6
+    assert reindex.json()["objects_total"] == 15
 
     objects = client.get(
         "/objects",
@@ -293,6 +293,38 @@ def test_api_object_structure_and_fields(tmp_path) -> None:
 
     unknown_object = client.get("/objects/Catalog/НетТакого/fields", params=params)
     assert unknown_object.status_code == 404
+
+    subsystems = client.get(
+        "/objects",
+        params={"object_type": "Subsystem", "configuration": CONFIG, "limit": 20},
+    )
+    assert subsystems.status_code == 200
+    subsystem_names = {row["name"] for row in subsystems.json()}
+    assert subsystem_names == {"Продажи", "Розница", "Продажи/Розница"}
+
+    nested = client.get("/objects/Subsystem/Продажи/Розница", params=params)
+    assert nested.status_code == 200
+    assert nested.json()["object"]["name"] == "Продажи/Розница"
+    nested_fields = client.get("/objects/Subsystem/Продажи/Розница/fields", params=params)
+    assert nested_fields.status_code == 200
+    nested_chunk = client.get("/objects/Subsystem/Продажи/Розница/chunks/0", params=params)
+    assert nested_chunk.status_code == 200
+
+    task_fields = client.get("/objects/Task/ЗадачаИсполнителя/fields", params=params)
+    assert task_fields.status_code == 200
+    task_attr_names = [row["name"] for row in task_fields.json()["attributes"]]
+    assert task_attr_names == ["Важность", "Исполнитель"]
+
+    journal_fields = client.get("/objects/DocumentJournal/ЖурналПродаж/fields", params=params)
+    assert journal_fields.status_code == 200
+    assert [row["name"] for row in journal_fields.json()["attributes"]] == ["Сумма"]
+
+    constant_chunk = client.get(
+        "/objects/Constant/ОсновнойСклад/chunks/0",
+        params=params,
+    )
+    assert constant_chunk.status_code == 200
+    assert "**Тип значения:** CatalogRef.Склады" in constant_chunk.json()["text"]
 
 
 def test_api_forms_drilldown(tmp_path) -> None:

@@ -41,6 +41,8 @@ def generate_markdown(
             lines.append(f"**Периодичность:** {obj.register_periodicity}  ")
         if obj.register_write_mode:
             lines.append(f"**Режим записи:** {obj.register_write_mode}  ")
+    if obj.value_type:
+        lines.append(f"**Тип значения:** {obj.value_type}  ")
     lines.extend(
         [
             f"**Тип:** {obj.object_type}  ",
@@ -57,6 +59,39 @@ def generate_markdown(
 
     if obj.attributes:
         lines.extend(["## Реквизиты", "", format_attributes_table(obj.attributes)])
+
+    if obj.addressing_attributes:
+        lines.extend(
+            ["## Реквизиты адресации", "", format_attributes_table(obj.addressing_attributes)]
+        )
+
+    if obj.accounting_flags or obj.ext_dimension_accounting_flags:
+        lines.extend(["## Признаки учёта", ""])
+        if obj.accounting_flags:
+            lines.append(format_attributes_table(obj.accounting_flags))
+        if obj.ext_dimension_accounting_flags:
+            lines.extend(
+                [
+                    "### Субконто",
+                    "",
+                    format_attributes_table(obj.ext_dimension_accounting_flags),
+                ]
+            )
+
+    if obj.columns:
+        lines.extend(["## Графы", "", format_attributes_table(obj.columns)])
+
+    if obj.content:
+        lines.extend(["## Состав", ""])
+        for item in obj.content:
+            lines.append(f"- {item}")
+        lines.append("")
+
+    if obj.registered_documents:
+        lines.extend(["## Регистрируемые документы", ""])
+        for item in obj.registered_documents:
+            lines.append(f"- {item}")
+        lines.append("")
 
     if obj.tabular_sections:
         lines.extend(["## Табличные части", ""])

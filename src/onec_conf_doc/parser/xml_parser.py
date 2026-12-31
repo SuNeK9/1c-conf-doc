@@ -21,11 +21,16 @@ from onec_conf_doc.parser.dcs_parser import extract_dcs_queries
 from onec_conf_doc.parser.rights_parser import parse_role_rights, role_rights_path
 from onec_conf_doc.parser.scanner import (
     find_help_files,
+    object_dir_for_xml,
     object_subdirectory,
     read_object_module,
     resolve_main_dcs_template,
+    subsystem_identity_from_xml,
     template_name_from_dcs_ref,
 )
+
+VALUE_TYPE_OBJECT_TYPES = frozenset({"Constant", "DefinedType", "CommonAttribute"})
+CONTENT_OBJECT_TYPES = frozenset({"Subsystem", "CommonAttribute"})
 
 NS = {
     "md": "http://v8.1c.ru/8.3/MDClasses",
@@ -168,6 +173,29 @@ def _parse_enum_values(child_objects: etree._Element | None) -> list[EnumValue]:
     return values
 
 
+def _parse_md_ref_list(node: etree._Element | None) -> list[str]:
+    """Collect MDObjectRef values from Content / RegisteredDocuments."""
+    if node is None:
+        return []
+    refs: list[str] = []
+    for child in node:
+        metadata = None
+        for nested in child:
+            if etree.QName(nested).localname == "Metadata":
+                metadata = nested
+                break
+        text = _text(metadata) if metadata is not None else _text(child)
+        if text:
+            refs.append(text)
+    return refs
+
+
+def _parse_child_attributes(child_objects: etree._Element | None, tag: str) -> list[Attribute]:
+    if child_objects is None:
+        return []
+    return [_parse_attribute(node) for node in child_objects.findall(f"md:{tag}", NS)]
+
+
 def _parse_forms(child_objects: etree._Element | None) -> list[FormRef]:
     if child_objects is None:
         return []
@@ -215,6 +243,7 @@ def parse_metadata_file(
     object_type: str,
     *,
     source_root: Path | None = None,
+    name: str | None = None,
 ) -> MetadataObject:
     tree = etree.parse(str(path))
     root = tree.getroot()
@@ -250,14 +279,33 @@ def parse_metadata_file(
         register_periodicity = _text(props.find("md:InformationRegisterPeriodicity", NS))
         register_write_mode = _text(props.find("md:WriteMode", NS))
 
-    name = _text(props.find("md:Name", NS)) or path.stem
+    parsed_name = _text(props.find("md:Name", NS)) or path.stem
+    if name:
+        object_name = name
+    elif resolved_type == "Subsystem":
+        object_name = subsystem_identity_from_xml(path)
+    else:
+        object_name = parsed_name
+
+    value_type = ""
+    if resolved_type in VALUE_TYPE_OBJECT_TYPES:
+        value_type = _type_repr(props.find("md:Type", NS))
+
+    content: list[str] = []
+    if resolved_type in CONTENT_OBJECT_TYPES:
+        content = _parse_md_ref_list(props.find("md:Content", NS))
+
+    registered_documents: list[str] = []
+    if resolved_type == "DocumentJournal":
+        registered_documents = _parse_md_ref_list(props.find("md:RegisteredDocuments", NS))
+
     explanation = _text(props.find("md:Explanation", NS))
     help_pages: list[HelpPage] = []
     if explanation:
         help_pages.append(HelpPage(title="Пояснение", content_md=explanation))
 
     if source_root is not None:
-        obj_dir = source_root / path.parent.name / name
+        obj_dir = object_dir_for_xml(path)
         if obj_dir.is_dir():
             for help_path in find_help_files(obj_dir):
                 if help_path.is_file():
@@ -265,12 +313,21 @@ def parse_metadata_file(
 
     obj = MetadataObject(
         object_type=resolved_type,
-        name=name,
+        name=object_name,
         synonym=_synonym(props),
         comment=_text(props.find("md:Comment", NS)),
         uuid=obj_elem.get("uuid", ""),
         source_xml=str(path),
+        value_type=value_type,
+        content=content,
+        registered_documents=registered_documents,
         attributes=attributes,
+        addressing_attributes=_parse_child_attributes(child_objects, "AddressingAttribute"),
+        accounting_flags=_parse_child_attributes(child_objects, "AccountingFlag"),
+        ext_dimension_accounting_flags=_parse_child_attributes(
+            child_objects, "ExtDimensionAccountingFlag"
+        ),
+        columns=_parse_child_attributes(child_objects, "Column"),
         dimensions=dimensions,
         resources=resources,
         register_periodicity=register_periodicity,
@@ -282,7 +339,7 @@ def parse_metadata_file(
     )
 
     if resolved_type == "Report" and source_root is not None:
-        report_dir = object_subdirectory(source_root, "Report", name)
+        report_dir = object_subdirectory(source_root, "Report", object_name)
         if report_dir is not None:
             obj.object_module = read_object_module(report_dir)
             main_dcs_ref = _text(props.find("md:MainDataCompositionSchema", NS))
@@ -293,7 +350,7 @@ def parse_metadata_file(
                     obj.dcs_queries = extract_dcs_queries(dcs_path)
 
     if resolved_type == "Role" and source_root is not None:
-        rights_file = role_rights_path(source_root, name)
+        rights_file = role_rights_path(source_root, object_name)
         if rights_file is not None:
             obj.role_rights = parse_role_rights(rights_file)
 

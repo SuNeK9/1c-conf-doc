@@ -1,11 +1,14 @@
 from pathlib import Path
 
+import pytest
+
 from onec_conf_doc.config import AppConfig
 from onec_conf_doc.markdown.generator import generate_markdown, write_markdown
 from onec_conf_doc.markdown.templates import format_attributes_table
 from onec_conf_doc.models.metadata import Attribute
 from onec_conf_doc.parser.xml_parser import parse_metadata_file
 from onec_conf_doc.rag.pipeline import Pipeline
+from onec_conf_doc.storage.paths import md_path_for_object
 
 FIXTURES = Path(__file__).parent / "fixtures" / "export_minimal"
 
@@ -116,19 +119,20 @@ def test_index_pipeline_without_embeddings(tmp_path: Path) -> None:
     pipeline = Pipeline(cfg)
     stats = pipeline.index_export(skip_embeddings=True)
 
-    assert stats.objects_total == 6
-    assert stats.objects_updated == 6
+    assert stats.objects_total == 15
+    assert stats.objects_updated == 15
     assert stats.configuration_name == "ТестоваяКонфигурация"
-    assert (
-        tmp_path / "output" / "docs" / "ТестоваяКонфигурация" / "catalogs" / "Номенклатура.md"
-    ).exists()
+    docs = tmp_path / "output" / "docs" / "ТестоваяКонфигурация"
+    assert (docs / "catalogs" / "Номенклатура.md").exists()
+    assert (docs / "subsystems" / "Продажи" / "Розница.md").exists()
+    assert (docs / "subsystems" / "Розница.md").exists()
     assert cfg.db_path.exists()
 
-    objects = pipeline.indexer.list_objects(config_id=pipeline.active_configuration.id)
-    assert len(objects) == 6
+    objects = pipeline.indexer.list_objects(config_id=pipeline.active_configuration.id, limit=50)
+    assert len(objects) == 15
 
     stats2 = pipeline.index_export(skip_embeddings=True)
-    assert stats2.objects_skipped == 6
+    assert stats2.objects_skipped == 15
     assert stats2.objects_updated == 0
     assert stats2.chunks_rebuilt == 0
 
@@ -138,3 +142,68 @@ def test_index_pipeline_without_embeddings(tmp_path: Path) -> None:
     chunk_ids_second = pipeline.indexer.get_chunk_ids_for_config(config_id)
     assert chunk_ids_first == chunk_ids_second
     assert stats3.chunks_rebuilt == 0
+
+
+def test_generate_markdown_constant_shows_value_type() -> None:
+    obj = parse_metadata_file(
+        FIXTURES / "Constants" / "ОсновнойСклад.xml",
+        "Constant",
+        source_root=FIXTURES,
+    )
+    md = generate_markdown(obj)
+    assert "**Тип значения:** CatalogRef.Склады" in md
+    assert "**Тип:** Constant" in md
+
+
+def test_generate_markdown_subsystem_content_and_nested_name() -> None:
+    obj = parse_metadata_file(
+        FIXTURES / "Subsystems" / "Продажи" / "Subsystems" / "Розница.xml",
+        "Subsystem",
+        source_root=FIXTURES,
+    )
+    md = generate_markdown(obj)
+    assert "# Подсистема: Продажи/Розница" in md
+    assert "## Состав" in md
+    assert "Document.РеализацияТоваров" in md
+    assert "HTML-справка вложенной подсистемы" in md
+
+
+def test_generate_markdown_task_chart_and_journal_sections() -> None:
+    task = parse_metadata_file(
+        FIXTURES / "Tasks" / "ЗадачаИсполнителя.xml",
+        "Task",
+        source_root=FIXTURES,
+    )
+    task_md = generate_markdown(task)
+    assert "## Реквизиты" in task_md
+    assert "## Реквизиты адресации" in task_md
+    assert "Исполнитель" in task_md
+
+    chart = parse_metadata_file(
+        FIXTURES / "ChartsOfAccounts" / "Хозрасчетный.xml",
+        "ChartOfAccounts",
+        source_root=FIXTURES,
+    )
+    chart_md = generate_markdown(chart)
+    assert "## Признаки учёта" in chart_md
+    assert "Валютный" in chart_md
+    assert "УчетПоПодразделениям" in chart_md
+
+    journal = parse_metadata_file(
+        FIXTURES / "DocumentJournals" / "ЖурналПродаж.xml",
+        "DocumentJournal",
+        source_root=FIXTURES,
+    )
+    journal_md = generate_markdown(journal)
+    assert "## Графы" in journal_md
+    assert "Сумма" in journal_md
+    assert "## Регистрируемые документы" in journal_md
+    assert "Document.РеализацияТоваров" in journal_md
+
+
+def test_md_path_for_nested_subsystem_and_rejects_parent(tmp_path: Path) -> None:
+    docs_dir = tmp_path / "docs" / "ТестоваяКонфигурация"
+    nested = md_path_for_object(docs_dir, "Subsystem", "Продажи/Розница")
+    assert nested == docs_dir / "subsystems" / "Продажи" / "Розница.md"
+    with pytest.raises(ValueError, match="Unsafe"):
+        md_path_for_object(docs_dir, "Subsystem", "../secret")

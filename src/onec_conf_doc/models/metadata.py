@@ -73,7 +73,14 @@ class MetadataObject(BaseModel):
     uuid: str = ""
     source_xml: str = ""
     content_hash: str = ""
+    value_type: str = ""
+    content: list[str] = Field(default_factory=list)
+    registered_documents: list[str] = Field(default_factory=list)
     attributes: list[Attribute] = Field(default_factory=list)
+    addressing_attributes: list[Attribute] = Field(default_factory=list)
+    accounting_flags: list[Attribute] = Field(default_factory=list)
+    ext_dimension_accounting_flags: list[Attribute] = Field(default_factory=list)
+    columns: list[Attribute] = Field(default_factory=list)
     dimensions: list[Attribute] = Field(default_factory=list)
     resources: list[Attribute] = Field(default_factory=list)
     register_periodicity: str = ""

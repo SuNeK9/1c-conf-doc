@@ -321,7 +321,12 @@ class Pipeline:
         for ref in parse_bar:
             stats.objects_total += 1
             existing_hash = self.indexer.get_object_hash(config_id, ref.object_type, ref.name)
-            obj = parse_metadata_file(ref.path, ref.object_type, source_root=export_root)
+            obj = parse_metadata_file(
+                ref.path,
+                ref.object_type,
+                source_root=export_root,
+                name=ref.name if ref.object_type == "Subsystem" else None,
+            )
 
             if existing_hash == obj.content_hash:
                 stats.objects_skipped += 1

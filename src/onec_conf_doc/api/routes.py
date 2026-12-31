@@ -1005,7 +1005,7 @@ def create_router() -> APIRouter:
                     )
         return results
 
-    @router.get("/objects/{object_type}/{name}/fields/{field_name}")
+    @router.get("/objects/{object_type}/{name:path}/fields/{field_name}")
     def get_object_field(
         object_type: str,
         name: str,
@@ -1033,7 +1033,7 @@ def create_router() -> APIRouter:
             )
         return found
 
-    @router.get("/objects/{object_type}/{name}/fields")
+    @router.get("/objects/{object_type}/{name:path}/fields")
     def get_object_fields(
         object_type: str,
         name: str,
@@ -1054,7 +1054,7 @@ def create_router() -> APIRouter:
             )
         return object_fields_payload(object_type, name, fields_data)
 
-    @router.get("/objects/{object_type}/{name}/tabular-sections/{section_name}")
+    @router.get("/objects/{object_type}/{name:path}/tabular-sections/{section_name}")
     def get_tabular_section(
         object_type: str,
         name: str,
@@ -1085,7 +1085,7 @@ def create_router() -> APIRouter:
             )
         return section
 
-    @router.get("/objects/{object_type}/{name}/forms/{form_name}/elements/{element_name}")
+    @router.get("/objects/{object_type}/{name:path}/forms/{form_name}/elements/{element_name}")
     def get_form_element(
         object_type: str,
         name: str,
@@ -1108,7 +1108,7 @@ def create_router() -> APIRouter:
             )
         return card
 
-    @router.get("/objects/{object_type}/{name}/forms/{form_name}/elements")
+    @router.get("/objects/{object_type}/{name:path}/forms/{form_name}/elements")
     def list_form_elements(
         object_type: str,
         name: str,
@@ -1133,7 +1133,7 @@ def create_router() -> APIRouter:
             ),
         }
 
-    @router.get("/objects/{object_type}/{name}/forms/{form_name}/tables/{table_name}")
+    @router.get("/objects/{object_type}/{name:path}/forms/{form_name}/tables/{table_name}")
     def get_form_table(
         object_type: str,
         name: str,
@@ -1156,7 +1156,7 @@ def create_router() -> APIRouter:
             )
         return table
 
-    @router.get("/objects/{object_type}/{name}/forms/{form_name}/attributes/{attribute_name}")
+    @router.get("/objects/{object_type}/{name:path}/forms/{form_name}/attributes/{attribute_name}")
     def get_form_attribute(
         object_type: str,
         name: str,
@@ -1179,7 +1179,7 @@ def create_router() -> APIRouter:
             )
         return attribute
 
-    @router.get("/objects/{object_type}/{name}/forms/{form_name}")
+    @router.get("/objects/{object_type}/{name:path}/forms/{form_name}")
     def get_form(
         object_type: str,
         name: str,
@@ -1198,7 +1198,7 @@ def create_router() -> APIRouter:
         payload.update(index.overview())
         return payload
 
-    @router.get("/objects/{object_type}/{name}/forms")
+    @router.get("/objects/{object_type}/{name:path}/forms")
     def list_forms(
         object_type: str,
         name: str,
@@ -1213,7 +1213,38 @@ def create_router() -> APIRouter:
             "forms": object_form_names(object_type, name, _source_xml_from_detail(detail)),
         }
 
-    @router.get("/objects/{object_type}/{name}")
+    @router.get("/objects/{object_type}/{name:path}/chunks/{chunk_index}")
+    def get_object_chunk(
+        object_type: str,
+        name: str,
+        chunk_index: int,
+        request: Request,
+        configuration: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        pipeline = resolve_pipeline(request, configuration)
+        cfg = pipeline.active_configuration
+        text = pipeline.indexer.get_chunk_text(
+            object_type,
+            name,
+            chunk_index,
+            config_id=cfg.id,
+        )
+        if text is None:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"Chunk not found: {cfg.name} / {object_type}.{name} chunk_index={chunk_index}"
+                ),
+            )
+        return {
+            "configuration_name": cfg.name,
+            "object_type": object_type,
+            "name": name,
+            "chunk_index": chunk_index,
+            "text": text,
+        }
+
+    @router.get("/objects/{object_type}/{name:path}")
     def get_object(
         object_type: str,
         name: str,
@@ -1249,37 +1280,6 @@ def create_router() -> APIRouter:
             source_xml = str(obj_row.get("source_xml") or "")
         detail["forms"] = object_form_names(object_type, name, source_xml)
         return detail
-
-    @router.get("/objects/{object_type}/{name}/chunks/{chunk_index}")
-    def get_object_chunk(
-        object_type: str,
-        name: str,
-        chunk_index: int,
-        request: Request,
-        configuration: str | None = Query(default=None),
-    ) -> dict[str, Any]:
-        pipeline = resolve_pipeline(request, configuration)
-        cfg = pipeline.active_configuration
-        text = pipeline.indexer.get_chunk_text(
-            object_type,
-            name,
-            chunk_index,
-            config_id=cfg.id,
-        )
-        if text is None:
-            raise HTTPException(
-                status_code=404,
-                detail=(
-                    f"Chunk not found: {cfg.name} / {object_type}.{name} chunk_index={chunk_index}"
-                ),
-            )
-        return {
-            "configuration_name": cfg.name,
-            "object_type": object_type,
-            "name": name,
-            "chunk_index": chunk_index,
-            "text": text,
-        }
 
     @router.post("/query")
     def query_rag(body: QueryRequest, request: Request) -> dict[str, Any]:
@@ -1378,7 +1378,7 @@ def create_ui_router(static_dir: Path) -> APIRouter:
     def index_page() -> FileResponse:
         return FileResponse(static_dir / "index.html")
 
-    @router.get("/object/{object_type}/{name}", include_in_schema=False)
+    @router.get("/object/{object_type}/{name:path}", include_in_schema=False)
     def object_page(
         object_type: str,
         name: str,
