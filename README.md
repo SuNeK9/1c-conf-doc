@@ -512,3 +512,7 @@ export/
 ## Лицензия
 
 См. [LICENSE](LICENSE).
+
+## Безопасность
+
+Сообщения об уязвимостях — по [SECURITY.md](SECURITY.md).
