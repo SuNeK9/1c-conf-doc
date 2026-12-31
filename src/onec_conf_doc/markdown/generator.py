@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from onec_conf_doc.markdown.templates import (
+    _escape_md_cell,
     format_attributes_table,
     format_tabular_section,
     role_rights_sections,
@@ -72,7 +73,17 @@ def generate_markdown(
             ]
         )
         for val in obj.enum_values:
-            lines.append(f"| {val.name} | {val.synonym} | {val.comment} |")
+            lines.append(
+                "| "
+                + " | ".join(
+                    (
+                        _escape_md_cell(val.name),
+                        _escape_md_cell(val.synonym),
+                        _escape_md_cell(val.comment),
+                    )
+                )
+                + " |"
+            )
         lines.append("")
 
     if obj.forms:
