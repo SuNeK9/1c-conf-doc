@@ -29,6 +29,10 @@ def type_label(object_type: str) -> str:
     return TYPE_LABELS_RU.get(object_type, object_type)
 
 
+def _escape_md_cell(value: str) -> str:
+    return value.replace("|", "\\|").replace("\n", " ")
+
+
 def format_attributes_table(attributes: list[Attribute]) -> str:
     if not attributes:
         return "_Нет реквизитов._\n"
@@ -39,7 +43,17 @@ def format_attributes_table(attributes: list[Attribute]) -> str:
     for attr in attributes:
         required = "Да" if attr.is_required else ""
         lines.append(
-            f"| {attr.name} | {attr.type_repr} | {attr.synonym} | {attr.comment} | {required} |"
+            "| "
+            + " | ".join(
+                (
+                    _escape_md_cell(attr.name),
+                    _escape_md_cell(attr.type_repr),
+                    _escape_md_cell(attr.synonym),
+                    _escape_md_cell(attr.comment),
+                    _escape_md_cell(required),
+                )
+            )
+            + " |"
         )
     return "\n".join(lines) + "\n"
 
@@ -47,16 +61,12 @@ def format_attributes_table(attributes: list[Attribute]) -> str:
 def format_tabular_section(section: TabularSection) -> str:
     lines = [f"### {section.name}"]
     if section.synonym:
-        lines.append(f"**Синоним:** {section.synonym}  ")
+        lines.append(f"**Синоним:** {_escape_md_cell(section.synonym)}  ")
     if section.comment:
-        lines.append(f"**Комментарий:** {section.comment}  ")
+        lines.append(f"**Комментарий:** {_escape_md_cell(section.comment)}  ")
     lines.append("")
     lines.append(format_attributes_table(section.attributes))
     return "\n".join(lines)
-
-
-def _escape_md_cell(value: str) -> str:
-    return value.replace("|", "\\|").replace("\n", " ")
 
 
 def _rights_object_label(full_name: str) -> str:

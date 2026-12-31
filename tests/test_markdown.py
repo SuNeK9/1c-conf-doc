@@ -2,10 +2,47 @@ from pathlib import Path
 
 from onec_conf_doc.config import AppConfig
 from onec_conf_doc.markdown.generator import generate_markdown, write_markdown
+from onec_conf_doc.markdown.templates import format_attributes_table
+from onec_conf_doc.models.metadata import Attribute
 from onec_conf_doc.parser.xml_parser import parse_metadata_file
 from onec_conf_doc.rag.pipeline import Pipeline
 
 FIXTURES = Path(__file__).parent / "fixtures" / "export_minimal"
+
+
+def _unescaped_pipe_count(line: str) -> int:
+    count = 0
+    escaped = False
+    for ch in line:
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\":
+            escaped = True
+            continue
+        if ch == "|":
+            count += 1
+    return count
+
+
+def test_format_attributes_table_escapes_composite_type() -> None:
+    table = format_attributes_table(
+        [
+            Attribute(
+                name="Владелец",
+                type_repr="CatalogRef.Контрагенты | CatalogRef.Организации",
+                synonym="Владелец",
+                comment="Составной | тип",
+                is_required=True,
+            )
+        ]
+    )
+    assert r"CatalogRef.Контрагенты \| CatalogRef.Организации" in table
+    assert r"Составной \| тип" in table
+    data_row = next(line for line in table.splitlines() if line.startswith("| Владелец"))
+    assert _unescaped_pipe_count(data_row) == 6
+    header = table.splitlines()[0]
+    assert _unescaped_pipe_count(header) == 6
 
 
 def test_generate_markdown_contains_sections(tmp_path: Path) -> None:

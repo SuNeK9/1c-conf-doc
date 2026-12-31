@@ -948,7 +948,7 @@ class SQLiteIndexer:
                 (object_id,),
             ).fetchall()
             attr_count = conn.execute(
-                "SELECT count(*) FROM attributes WHERE object_id = ?",
+                "SELECT count(*) FROM attributes WHERE object_id = ? AND parent_kind = 'object'",
                 (object_id,),
             ).fetchone()[0]
             ts_count = conn.execute(
