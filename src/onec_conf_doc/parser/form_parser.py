@@ -17,11 +17,15 @@ _SERVICE_NODES = frozenset(
         "SearchStringAddition",
         "ViewStatusAddition",
         "SearchControlAddition",
-        "AutoCommandBar",
     }
 )
+# AutoCommandBar / CommandBar are siblings of ChildItems on Form and Table.
+# Index controls inside the bar; the bar itself is not listed as a form element.
+_COMMAND_BAR_KINDS = frozenset({"AutoCommandBar", "CommandBar"})
 _UNSAFE_NAME_TOKENS = ("..", "/", "\\")
 _COLUMN_GROUP_KINDS = frozenset({"ColumnGroup"})
+# Command-bar controls may be parented to a table; they are not table columns.
+_NON_COLUMN_KINDS = frozenset({"Button", "ButtonGroup", "Popup"})
 
 
 class FormParseError(Exception):
@@ -181,24 +185,51 @@ def _table_command_bar(table_elem: etree._Element) -> str | None:
     return None
 
 
-def _attribute_columns(attr_elem: etree._Element) -> list[dict[str, str]]:
-    columns_node = _find_child(attr_elem, "Columns")
-    if columns_node is None:
-        return []
+def _column_from_elem(child: etree._Element, *, table: str = "") -> dict[str, str] | None:
+    if _local_name(child) != "Column":
+        return None
+    name = str(child.get("name") or "").strip()
+    if not name:
+        return None
+    column = {
+        "name": name,
+        "type": _type_repr(_find_child(child, "Type")),
+        "title": _title(child),
+    }
+    if table:
+        column["table"] = table
+    return column
+
+
+def _columns_from_container(
+    container: etree._Element,
+    *,
+    table: str = "",
+) -> list[dict[str, str]]:
     columns: list[dict[str, str]] = []
-    for child in columns_node:
-        if _local_name(child) != "Column":
+    for child in container:
+        local = _local_name(child)
+        if local == "Column":
+            column = _column_from_elem(child, table=table)
+            if column is not None:
+                columns.append(column)
             continue
-        name = str(child.get("name") or "").strip()
-        if not name:
+        # AdditionalColumns may wrap Column entries in a nested Columns node.
+        if local == "Columns":
+            columns.extend(_columns_from_container(child, table=table))
+    return columns
+
+
+def _attribute_columns(attr_elem: etree._Element) -> list[dict[str, str]]:
+    columns: list[dict[str, str]] = []
+    for child in attr_elem:
+        local = _local_name(child)
+        if local == "Columns":
+            columns.extend(_columns_from_container(child))
             continue
-        columns.append(
-            {
-                "name": name,
-                "type": _type_repr(_find_child(child, "Type")),
-                "title": _title(child),
-            }
-        )
+        if local == "AdditionalColumns":
+            table = str(child.get("table") or "").strip()
+            columns.extend(_columns_from_container(child, table=table))
     return columns
 
 
@@ -344,6 +375,52 @@ def _column_card(item: _FormElement) -> dict[str, object]:
     }
 
 
+def _index_command_bar_items(
+    bar: etree._Element,
+    parent_name: str,
+    elements: list[_FormElement],
+    by_name: dict[str, _FormElement],
+) -> list[str]:
+    """Index buttons and other controls inside a command bar ChildItems node."""
+    names: list[str] = []
+    child_items = _find_child(bar, "ChildItems")
+    if child_items is None:
+        return names
+    for child in child_items:
+        names.extend(_index_child(child, parent_name, elements, by_name))
+    return names
+
+
+def _index_sibling_command_bars(
+    container: etree._Element,
+    parent_name: str,
+    elements: list[_FormElement],
+    by_name: dict[str, _FormElement],
+) -> list[str]:
+    """Walk AutoCommandBar / CommandBar siblings of ChildItems."""
+    names: list[str] = []
+    for child in container:
+        if _local_name(child) not in _COMMAND_BAR_KINDS:
+            continue
+        names.extend(_index_command_bar_items(child, parent_name, elements, by_name))
+    return names
+
+
+def _index_child(
+    elem: etree._Element,
+    parent_name: str,
+    elements: list[_FormElement],
+    by_name: dict[str, _FormElement],
+) -> list[str]:
+    kind = _local_name(elem)
+    if kind in _COMMAND_BAR_KINDS:
+        return _index_command_bar_items(elem, parent_name, elements, by_name)
+    nested = _index_item(elem, parent_name, elements, by_name)
+    if nested is None:
+        return []
+    return [nested.name]
+
+
 def _index_item(
     elem: etree._Element,
     parent_name: str,
@@ -352,6 +429,9 @@ def _index_item(
 ) -> _FormElement | None:
     kind = _local_name(elem)
     if kind in _SERVICE_NODES:
+        return None
+    if kind in _COMMAND_BAR_KINDS:
+        _index_command_bar_items(elem, parent_name, elements, by_name)
         return None
     name = str(elem.get("name") or "").strip()
     if not name:
@@ -373,14 +453,11 @@ def _index_item(
     by_name[name] = item
 
     child_items = _find_child(elem, "ChildItems")
-    if child_items is None:
-        return item
-
-    for child in child_items:
-        nested = _index_item(child, name, elements, by_name)
-        if nested is None:
-            continue
-        item.children.append(nested.name)
+    if child_items is not None:
+        for child in child_items:
+            item.children.extend(_index_child(child, name, elements, by_name))
+    # Table command bars sit beside ChildItems; parent bar buttons to the table name.
+    item.children.extend(_index_sibling_command_bars(elem, name, elements, by_name))
     return item
 
 
@@ -393,7 +470,7 @@ def _index_child_items(
     if child_items is None:
         return
     for child in child_items:
-        _index_item(child, "", elements, by_name)
+        _index_child(child, "", elements, by_name)
 
 
 def _parse_attributes(root: etree._Element) -> list[dict[str, object]]:
@@ -444,6 +521,8 @@ def _collect_table_columns(
         if child.kind in _COLUMN_GROUP_KINDS:
             columns.extend(_collect_table_columns(child, by_name))
             continue
+        if child.kind in _NON_COLUMN_KINDS:
+            continue
         columns.append(_column_card(child))
     return columns
 
@@ -460,6 +539,9 @@ def parse_form(path: Path) -> FormIndex:
     root = tree.getroot()
     elements: list[_FormElement] = []
     by_name: dict[str, _FormElement] = {}
+    # Form-level AutoCommandBar / CommandBar are siblings of ChildItems.
+    # Buttons get parent "" (the bar is not indexed as an element).
+    _index_sibling_command_bars(root, "", elements, by_name)
     _index_child_items(root, elements, by_name)
     for item in elements:
         if item.kind == "Table":
