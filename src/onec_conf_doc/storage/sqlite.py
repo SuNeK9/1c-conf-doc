@@ -182,6 +182,7 @@ class SQLiteIndexer:
     def connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.db_path, timeout=30.0)
         conn.row_factory = sqlite3.Row
+        conn.create_function("casefold", 1, str.casefold, deterministic=True)
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA busy_timeout = 30000")
@@ -644,9 +645,12 @@ class SQLiteIndexer:
             sql += " AND object_type = ?"
             params.append(object_type)
         if query:
-            sql += " AND (name LIKE ? OR synonym LIKE ? OR comment LIKE ?)"
-            pattern = f"%{query}%"
-            params.extend([pattern, pattern, pattern])
+            sql += """
+                AND (instr(casefold(name), ?)
+                     OR instr(casefold(synonym), ?)
+                     OR instr(casefold(comment), ?))
+            """
+            params.extend([query.casefold()] * 3)
         sql += " ORDER BY object_type, name LIMIT ?"
         params.append(limit)
 
