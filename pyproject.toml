@@ -27,7 +27,7 @@ dependencies = [
 [project.optional-dependencies]
 embeddings = ["sentence-transformers>=3.0"]
 openai = ["openai>=1.0"]
-mcp = ["mcp>=1.6"]
+mcp = ["mcp>=1.6,<2"]
 dev = [
     "mypy>=1.13",
     "pre-commit>=4.0",
