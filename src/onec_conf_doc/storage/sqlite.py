@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from onec_conf_doc.models.metadata import ConfigurationInfo, MetadataObject
+from onec_conf_doc.models.metadata import Attribute, ConfigurationInfo, MetadataObject
 from onec_conf_doc.rag.embed_policy import EMBED_EXCLUDED_OBJECT_TYPES
 
 SCHEMA = """
@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS metadata_objects (
     UNIQUE(config_id, object_type, name)
 );
 
+-- attributes.parent_kind values:
+--   object, dimension, resource, tabular_section
+--   addressing_attribute (Task)
+--   accounting_flag, ext_dimension_accounting_flag (ChartOfAccounts)
+--   column (DocumentJournal)
+-- attributes_count on the object card counts parent_kind='object' only.
 CREATE TABLE IF NOT EXISTS attributes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     object_id INTEGER NOT NULL REFERENCES metadata_objects(id) ON DELETE CASCADE,
@@ -150,6 +156,65 @@ MIGRATIONS = (
     "ALTER TABLE index_runs ADD COLUMN config_id INTEGER REFERENCES configurations(id)",
     "ALTER TABLE configurations ADD COLUMN chunking_hash TEXT NOT NULL DEFAULT ''",
 )
+
+# Extra child objects stored in attributes without a schema change.
+PARENT_KIND_OBJECT = "object"
+PARENT_KIND_DIMENSION = "dimension"
+PARENT_KIND_RESOURCE = "resource"
+PARENT_KIND_TABULAR_SECTION = "tabular_section"
+PARENT_KIND_ADDRESSING_ATTRIBUTE = "addressing_attribute"
+PARENT_KIND_ACCOUNTING_FLAG = "accounting_flag"
+PARENT_KIND_EXT_DIMENSION_ACCOUNTING_FLAG = "ext_dimension_accounting_flag"
+PARENT_KIND_COLUMN = "column"
+
+# Returned by get_object_fields() as attributes so Task/ChartOfAccounts/DocumentJournal
+# drill-down sees addressing attributes, accounting flags and journal columns.
+_FIELD_ATTRIBUTE_KINDS = (
+    PARENT_KIND_OBJECT,
+    PARENT_KIND_ADDRESSING_ATTRIBUTE,
+    PARENT_KIND_ACCOUNTING_FLAG,
+    PARENT_KIND_EXT_DIMENSION_ACCOUNTING_FLAG,
+    PARENT_KIND_COLUMN,
+)
+
+
+def _attribute_row(row: sqlite3.Row) -> dict[str, object]:
+    return {
+        "name": str(row["name"]),
+        "type_repr": str(row["type_repr"] or ""),
+        "synonym": str(row["synonym"] or ""),
+        "comment": str(row["comment"] or ""),
+        "is_required": bool(row["is_required"]),
+    }
+
+
+def _insert_attributes(
+    conn: sqlite3.Connection,
+    object_id: int,
+    attrs: list[Attribute],
+    parent_kind: str,
+    parent_name: str = "",
+) -> None:
+    for attr in attrs:
+        conn.execute(
+            """
+            INSERT INTO attributes (
+                object_id, name, type_repr, synonym, comment,
+                is_required, parent_kind, parent_name
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                object_id,
+                attr.name,
+                attr.type_repr,
+                attr.synonym,
+                attr.comment,
+                int(attr.is_required),
+                parent_kind,
+                parent_name,
+            ),
+        )
 
 
 @dataclass
@@ -356,62 +421,20 @@ class SQLiteIndexer:
                 assert cur.lastrowid is not None
                 object_id = int(cur.lastrowid)
 
-            for attr in obj.attributes:
-                conn.execute(
-                    """
-                    INSERT INTO attributes (
-                        object_id, name, type_repr, synonym, comment,
-                        is_required, parent_kind, parent_name
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, 'object', '')
-                    """,
-                    (
-                        object_id,
-                        attr.name,
-                        attr.type_repr,
-                        attr.synonym,
-                        attr.comment,
-                        int(attr.is_required),
-                    ),
-                )
-
-            for dim in obj.dimensions:
-                conn.execute(
-                    """
-                    INSERT INTO attributes (
-                        object_id, name, type_repr, synonym, comment,
-                        is_required, parent_kind, parent_name
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, 'dimension', '')
-                    """,
-                    (
-                        object_id,
-                        dim.name,
-                        dim.type_repr,
-                        dim.synonym,
-                        dim.comment,
-                        int(dim.is_required),
-                    ),
-                )
-
-            for res in obj.resources:
-                conn.execute(
-                    """
-                    INSERT INTO attributes (
-                        object_id, name, type_repr, synonym, comment,
-                        is_required, parent_kind, parent_name
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, 'resource', '')
-                    """,
-                    (
-                        object_id,
-                        res.name,
-                        res.type_repr,
-                        res.synonym,
-                        res.comment,
-                        int(res.is_required),
-                    ),
-                )
+            _insert_attributes(conn, object_id, obj.attributes, PARENT_KIND_OBJECT)
+            _insert_attributes(
+                conn, object_id, obj.addressing_attributes, PARENT_KIND_ADDRESSING_ATTRIBUTE
+            )
+            _insert_attributes(conn, object_id, obj.accounting_flags, PARENT_KIND_ACCOUNTING_FLAG)
+            _insert_attributes(
+                conn,
+                object_id,
+                obj.ext_dimension_accounting_flags,
+                PARENT_KIND_EXT_DIMENSION_ACCOUNTING_FLAG,
+            )
+            _insert_attributes(conn, object_id, obj.columns, PARENT_KIND_COLUMN)
+            _insert_attributes(conn, object_id, obj.dimensions, PARENT_KIND_DIMENSION)
+            _insert_attributes(conn, object_id, obj.resources, PARENT_KIND_RESOURCE)
 
             for ts in obj.tabular_sections:
                 conn.execute(
@@ -421,25 +444,13 @@ class SQLiteIndexer:
                     """,
                     (object_id, ts.name, ts.synonym, ts.comment),
                 )
-                for attr in ts.attributes:
-                    conn.execute(
-                        """
-                        INSERT INTO attributes (
-                            object_id, name, type_repr, synonym, comment,
-                            is_required, parent_kind, parent_name
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, 'tabular_section', ?)
-                        """,
-                        (
-                            object_id,
-                            attr.name,
-                            attr.type_repr,
-                            attr.synonym,
-                            attr.comment,
-                            int(attr.is_required),
-                            ts.name,
-                        ),
-                    )
+                _insert_attributes(
+                    conn,
+                    object_id,
+                    ts.attributes,
+                    PARENT_KIND_TABULAR_SECTION,
+                    ts.name,
+                )
 
             for val in obj.enum_values:
                 conn.execute(
@@ -990,34 +1001,35 @@ class SQLiteIndexer:
                 return None
             object_id = int(row["id"])
 
+            placeholders = ", ".join("?" for _ in _FIELD_ATTRIBUTE_KINDS)
             attributes = conn.execute(
-                """
+                f"""
                 SELECT name, type_repr, synonym, comment, is_required
                 FROM attributes
-                WHERE object_id = ? AND parent_kind = 'object'
+                WHERE object_id = ? AND parent_kind IN ({placeholders})
                 ORDER BY id
                 """,
-                (object_id,),
+                (object_id, *_FIELD_ATTRIBUTE_KINDS),
             ).fetchall()
 
             dimensions = conn.execute(
                 """
                 SELECT name, type_repr, synonym, comment, is_required
                 FROM attributes
-                WHERE object_id = ? AND parent_kind = 'dimension'
+                WHERE object_id = ? AND parent_kind = ?
                 ORDER BY id
                 """,
-                (object_id,),
+                (object_id, PARENT_KIND_DIMENSION),
             ).fetchall()
 
             resources = conn.execute(
                 """
                 SELECT name, type_repr, synonym, comment, is_required
                 FROM attributes
-                WHERE object_id = ? AND parent_kind = 'resource'
+                WHERE object_id = ? AND parent_kind = ?
                 ORDER BY id
                 """,
-                (object_id,),
+                (object_id, PARENT_KIND_RESOURCE),
             ).fetchall()
 
             tabular_rows = conn.execute(
@@ -1037,61 +1049,25 @@ class SQLiteIndexer:
                     """
                     SELECT name, type_repr, synonym, comment, is_required
                     FROM attributes
-                    WHERE object_id = ? AND parent_kind = 'tabular_section'
+                    WHERE object_id = ? AND parent_kind = ?
                       AND parent_name = ?
                     ORDER BY id
                     """,
-                    (object_id, ts_name),
+                    (object_id, PARENT_KIND_TABULAR_SECTION, ts_name),
                 ).fetchall()
                 tabular_sections.append(
                     {
                         "name": ts_name,
                         "synonym": str(ts["synonym"] or ""),
                         "comment": str(ts["comment"] or ""),
-                        "attributes": [
-                            {
-                                "name": str(a["name"]),
-                                "type_repr": str(a["type_repr"] or ""),
-                                "synonym": str(a["synonym"] or ""),
-                                "comment": str(a["comment"] or ""),
-                                "is_required": bool(a["is_required"]),
-                            }
-                            for a in ts_attrs
-                        ],
+                        "attributes": [_attribute_row(a) for a in ts_attrs],
                     }
                 )
 
         return {
-            "attributes": [
-                {
-                    "name": str(a["name"]),
-                    "type_repr": str(a["type_repr"] or ""),
-                    "synonym": str(a["synonym"] or ""),
-                    "comment": str(a["comment"] or ""),
-                    "is_required": bool(a["is_required"]),
-                }
-                for a in attributes
-            ],
-            "dimensions": [
-                {
-                    "name": str(d["name"]),
-                    "type_repr": str(d["type_repr"] or ""),
-                    "synonym": str(d["synonym"] or ""),
-                    "comment": str(d["comment"] or ""),
-                    "is_required": bool(d["is_required"]),
-                }
-                for d in dimensions
-            ],
-            "resources": [
-                {
-                    "name": str(r["name"]),
-                    "type_repr": str(r["type_repr"] or ""),
-                    "synonym": str(r["synonym"] or ""),
-                    "comment": str(r["comment"] or ""),
-                    "is_required": bool(r["is_required"]),
-                }
-                for r in resources
-            ],
+            "attributes": [_attribute_row(a) for a in attributes],
+            "dimensions": [_attribute_row(d) for d in dimensions],
+            "resources": [_attribute_row(r) for r in resources],
             "tabular_sections": tabular_sections,
         }
 

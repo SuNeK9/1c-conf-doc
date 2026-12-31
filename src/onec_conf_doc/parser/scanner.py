@@ -7,6 +7,8 @@ from pathlib import Path
 
 from onec_conf_doc.parser.type_registry import FOLDER_TO_TYPE
 
+SUBSYSTEMS_FOLDER = "Subsystems"
+
 
 @dataclass(frozen=True)
 class MetadataFileRef:
@@ -15,8 +17,48 @@ class MetadataFileRef:
     name: str
 
 
+def subsystem_identity(xml_path: Path, subsystems_root: Path) -> str:
+    """Stable subsystem name: top-level ``Розница``, nested ``Продажи/Розница``."""
+    relative = xml_path.resolve().relative_to(subsystems_root.resolve())
+    parts = [part for part in relative.with_suffix("").parts if part != SUBSYSTEMS_FOLDER]
+    if not parts:
+        return xml_path.stem
+    return "/".join(parts)
+
+
+def subsystem_identity_from_xml(xml_path: Path) -> str:
+    """Derive nested subsystem identity by walking ``Subsystems`` parents."""
+    parts: list[str] = [xml_path.stem]
+    current = xml_path
+    while current.parent.name == SUBSYSTEMS_FOLDER:
+        owner_dir = current.parent.parent
+        owner_xml = owner_dir.with_name(f"{owner_dir.name}.xml")
+        if owner_xml.parent.name == SUBSYSTEMS_FOLDER and owner_xml.is_file():
+            parts.append(owner_dir.name)
+            current = owner_xml
+            continue
+        break
+    return "/".join(reversed(parts))
+
+
+def object_dir_for_xml(xml_path: Path) -> Path:
+    """Directory that holds Ext/Help for a metadata XML file."""
+    return xml_path.with_suffix("")
+
+
+def _iter_metadata_xml(folder: Path, object_type: str) -> list[Path]:
+    if object_type == "Subsystem":
+        return sorted(
+            path for path in folder.rglob("*.xml") if path.parent.name == SUBSYSTEMS_FOLDER
+        )
+    return sorted(folder.glob("*.xml"))
+
+
 def scan_export(source: Path) -> list[MetadataFileRef]:
-    """Return top-level metadata object XML files from export root."""
+    """Return metadata object XML files from export root.
+
+    Nested subsystems are included; their names are paths relative to ``Subsystems``.
+    """
     if not source.is_dir():
         msg = f"Export directory not found: {source}"
         raise FileNotFoundError(msg)
@@ -26,12 +68,17 @@ def scan_export(source: Path) -> list[MetadataFileRef]:
         folder = source / folder_name
         if not folder.is_dir():
             continue
-        for xml_path in sorted(folder.glob("*.xml")):
+        for xml_path in _iter_metadata_xml(folder, object_type):
+            name = (
+                subsystem_identity(xml_path, folder)
+                if object_type == "Subsystem"
+                else xml_path.stem
+            )
             refs.append(
                 MetadataFileRef(
                     path=xml_path,
                     object_type=object_type,
-                    name=xml_path.stem,
+                    name=name,
                 )
             )
     return refs
@@ -112,5 +159,8 @@ def object_subdirectory(source: Path, object_type: str, name: str) -> Path | Non
     folder_name = TYPE_TO_FOLDER.get(object_type)
     if not folder_name:
         return None
-    sub = source / folder_name / name
+    relative = Path(*[part for part in name.replace("\\", "/").split("/") if part])
+    if not relative.parts or any(part == ".." for part in relative.parts):
+        return None
+    sub = source.joinpath(folder_name, *relative.parts)
     return sub if sub.is_dir() else None

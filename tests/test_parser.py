@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from onec_conf_doc.parser.scanner import scan_export
+from onec_conf_doc.parser.scanner import object_dir_for_xml, scan_export
 from onec_conf_doc.parser.xml_parser import parse_configuration, parse_metadata_file
 
 FIXTURES = Path(__file__).parent / "fixtures" / "export_minimal"
@@ -15,6 +15,15 @@ def test_scan_export_finds_objects() -> None:
     assert ("Report", "ТестовыйОтчет") in names
     assert ("InformationRegister", "КадроваяИсторияСотрудников") in names
     assert ("Role", "ТестоваяРоль") in names
+    assert ("Constant", "ОсновнойСклад") in names
+    assert ("DefinedType", "ДенежнаяСумма") in names
+    assert ("CommonAttribute", "Организация") in names
+    assert ("Subsystem", "Продажи") in names
+    assert ("Subsystem", "Розница") in names
+    assert ("Subsystem", "Продажи/Розница") in names
+    assert ("Task", "ЗадачаИсполнителя") in names
+    assert ("ChartOfAccounts", "Хозрасчетный") in names
+    assert ("DocumentJournal", "ЖурналПродаж") in names
 
 
 def test_parse_catalog() -> None:
@@ -117,3 +126,85 @@ def test_parse_role_with_rights() -> None:
 
     configuration = by_name["Configuration.ТестоваяКонфигурация"]
     assert [right.name for right in configuration.rights] == ["ThinClient", "WebClient"]
+
+
+def test_parse_constant_value_type() -> None:
+    path = FIXTURES / "Constants" / "ОсновнойСклад.xml"
+    obj = parse_metadata_file(path, "Constant", source_root=FIXTURES)
+    assert obj.name == "ОсновнойСклад"
+    assert obj.value_type == "CatalogRef.Склады"
+
+
+def test_parse_defined_type_value_type() -> None:
+    path = FIXTURES / "DefinedTypes" / "ДенежнаяСумма.xml"
+    obj = parse_metadata_file(path, "DefinedType", source_root=FIXTURES)
+    assert obj.value_type == "xs:decimal"
+
+
+def test_parse_common_attribute_type_and_content() -> None:
+    path = FIXTURES / "CommonAttributes" / "Организация.xml"
+    obj = parse_metadata_file(path, "CommonAttribute", source_root=FIXTURES)
+    assert obj.value_type == "CatalogRef.Организации"
+    assert obj.content == ["Catalog.Номенклатура"]
+
+
+def test_parse_subsystem_content_and_nested_identity() -> None:
+    sales = parse_metadata_file(
+        FIXTURES / "Subsystems" / "Продажи.xml",
+        "Subsystem",
+        source_root=FIXTURES,
+    )
+    assert sales.name == "Продажи"
+    assert sales.content == ["Catalog.Номенклатура", "Document.РеализацияТоваров"]
+
+    nested_path = FIXTURES / "Subsystems" / "Продажи" / "Subsystems" / "Розница.xml"
+    nested = parse_metadata_file(nested_path, "Subsystem", source_root=FIXTURES)
+    assert nested.name == "Продажи/Розница"
+    assert nested.synonym == "Розничные продажи"
+    assert nested.content == ["Document.РеализацияТоваров"]
+    assert object_dir_for_xml(nested_path) == nested_path.with_suffix("")
+    assert any("HTML-справка вложенной подсистемы" in page.content_md for page in nested.help_pages)
+
+    top_retail = parse_metadata_file(
+        FIXTURES / "Subsystems" / "Розница.xml",
+        "Subsystem",
+        source_root=FIXTURES,
+    )
+    assert top_retail.name == "Розница"
+    assert top_retail.synonym == "Розница верхнего уровня"
+
+
+def test_parse_nested_subsystem_uses_scanner_name() -> None:
+    nested_path = FIXTURES / "Subsystems" / "Продажи" / "Subsystems" / "Розница.xml"
+    obj = parse_metadata_file(
+        nested_path,
+        "Subsystem",
+        source_root=FIXTURES,
+        name="Продажи/Розница",
+    )
+    assert obj.name == "Продажи/Розница"
+
+
+def test_parse_task_addressing_attribute() -> None:
+    path = FIXTURES / "Tasks" / "ЗадачаИсполнителя.xml"
+    obj = parse_metadata_file(path, "Task", source_root=FIXTURES)
+    assert [attr.name for attr in obj.attributes] == ["Важность"]
+    assert [attr.name for attr in obj.addressing_attributes] == ["Исполнитель"]
+    assert obj.addressing_attributes[0].type_repr == "CatalogRef.Пользователи"
+
+
+def test_parse_chart_of_accounts_flags() -> None:
+    path = FIXTURES / "ChartsOfAccounts" / "Хозрасчетный.xml"
+    obj = parse_metadata_file(path, "ChartOfAccounts", source_root=FIXTURES)
+    assert [attr.name for attr in obj.attributes] == ["Комментарий"]
+    assert [flag.name for flag in obj.accounting_flags] == ["Валютный"]
+    assert [flag.name for flag in obj.ext_dimension_accounting_flags] == ["УчетПоПодразделениям"]
+
+
+def test_parse_document_journal_columns_and_registered_documents() -> None:
+    path = FIXTURES / "DocumentJournals" / "ЖурналПродаж.xml"
+    obj = parse_metadata_file(path, "DocumentJournal", source_root=FIXTURES)
+    assert obj.attributes == []
+    assert [col.name for col in obj.columns] == ["Сумма"]
+    assert obj.columns[0].type_repr == "xs:decimal"
+    assert obj.registered_documents == ["Document.РеализацияТоваров"]

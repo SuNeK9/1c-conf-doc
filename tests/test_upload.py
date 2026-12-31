@@ -71,7 +71,7 @@ def test_index_from_path_job(tmp_path: Path) -> None:
     assert job["status"] == "completed"
     assert job["configuration_name"] == "ТестоваяКонфигурация"
     assert job["logs"]
-    assert job["stats"]["objects_total"] == 6
+    assert job["stats"]["objects_total"] == 15
 
     configs = client.get("/configurations").json()
     assert any(c["name"] == "ТестоваяКонфигурация" for c in configs)
