@@ -155,8 +155,10 @@ def index_cmd(
     _apply_configuration(cfg, configuration)
 
     pipeline = Pipeline(cfg)
+    # --source PATH [--configuration NAME]: index PATH, not the slot.
+    # Name is read from Configuration.xml; NAME is checked in index_export.
     index_source = source
-    if configuration:
+    if source is None and configuration:
         if not slot_has_export(cfg, configuration):
             typer.echo(
                 f"В хранилище exports/{configuration}/ нет выгрузки. "
@@ -165,27 +167,21 @@ def index_cmd(
             )
             raise typer.Exit(code=1)
         index_source = slot_export_root(cfg, configuration)
-    else:
+    elif source is None:
         slot_names = _list_export_slot_names(cfg)
         if slot_names:
             typer.echo(
                 "Обнаружены хранилища конфигураций в output/exports/. "
-                f"Укажите --configuration с именем: {', '.join(slot_names)}",
+                f"Укажите --configuration с именем: {', '.join(slot_names)}. "
+                "Для переноса legacy export_path: conf-doc configurations migrate-exports",
                 err=True,
             )
             raise typer.Exit(code=1)
-        if not source:
-            typer.echo(
-                f"Используется legacy-путь source из config: {cfg.source}. "
-                "Рекомендуется --configuration Имя для индексации из хранилища.",
-                err=True,
-            )
-        elif len(pipeline.indexer.list_configurations()) > 1:
-            typer.echo(
-                "В базе несколько конфигураций — укажите --configuration Имя",
-                err=True,
-            )
-            raise typer.Exit(code=1)
+        typer.echo(
+            f"Используется legacy-путь source из config: {cfg.source}. "
+            "Рекомендуется --configuration Имя для индексации из хранилища.",
+            err=True,
+        )
 
     stats = pipeline.index_export(
         source=index_source,

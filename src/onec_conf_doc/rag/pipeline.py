@@ -280,7 +280,9 @@ class Pipeline:
 
         config_info = detect_export_configuration(export_source)
         validate_expected_configuration(config_info, expected_configuration)
-        if slot_has_export(self.config, config_info.name):
+        # Explicit source (CLI --source, API path) is indexed as given.
+        # Canonical slot is used when the caller did not pass a path.
+        if source is None and slot_has_export(self.config, config_info.name):
             from onec_conf_doc.export_slot import slot_export_root
 
             export_root = slot_export_root(self.config, config_info.name)

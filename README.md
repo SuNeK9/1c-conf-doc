@@ -161,13 +161,20 @@ conf-doc embed --configuration БухгалтерияПредприятия
 # Полный цикл (метаданные + эмбеддинги)
 conf-doc index --configuration БухгалтерияПредприятия
 
-# Индексация из source в config.yaml (одна конфигурация, legacy)
+# Индексация из source в config.yaml (если в output/exports/ нет хранилищ)
 conf-doc index
 
 # Полная пересборка чанков и эмбеддингов (игнорировать кэш)
 conf-doc index --force
 
-# Явные пути (legacy)
+# По пути к выгрузке: имя читается из Configuration.xml
+# (можно обновлять ту же конфигурацию, даже если в базе уже несколько)
+conf-doc index --source ./data/export --skip-embeddings
+
+# Путь и ожидаемое имя: индексируется --source, имя сверяется с Configuration.xml
+conf-doc index --source ./data/export --configuration БухгалтерияПредприятия --skip-embeddings
+
+# Явные пути
 conf-doc index --source ./data/export --output ./output
 
 # Перенос legacy export_path в хранилища
