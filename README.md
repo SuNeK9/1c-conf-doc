@@ -14,8 +14,19 @@ Cursor Agent  →  conf-doc mcp (stdio)  →  HTTP API  →  индекс (SQLit
 
 Положите XML-выгрузку в `data/export/` (опциональный staging) и поднимите backend (Docker — рекомендуемый способ):
 
-```bash
+Windows:
+
+```powershell
 copy config.docker.example.yaml config.yaml
+```
+
+Linux/macOS:
+
+```bash
+cp config.docker.example.yaml config.yaml
+```
+
+```bash
 docker compose build
 docker compose up -d
 ```
@@ -45,14 +56,14 @@ docker compose run --rm conf-doc index
 На машине разработчика (не в контейнере):
 
 ```bash
-pip install -e ".[embeddings,mcp]"
+pip install -e ".[mcp]"
 ```
 
-В репозитории уже есть [`.cursor/mcp.json`](.cursor/mcp.json) — Docker backend на `http://localhost:8050`, launcher через `.venv`. После `pip install` и `docker compose up -d` **перезапустите Cursor** (MCP подхватывается при старте).
+В репозитории уже есть [`.cursor/mcp.json`](.cursor/mcp.json) — Docker backend на `http://localhost:8050`, launcher через `.venv`. Готовый конфиг не задаёт имя конфигурации. После `pip install` и `docker compose up -d` **перезапустите Cursor** (MCP подхватывается при старте).
 
 На Linux/macOS в `.cursor/mcp.json` замените `command` на `"${workspaceFolder}${/}scripts${/}mcp.sh"`.
 
-Удалённый сервер: [mcp.json.example](mcp.json.example). Имя конфигурации (если в базе несколько): добавьте в `env` ключ `CONF_DOC_CONFIGURATION`.
+Удалённый сервер: [mcp.json.example](mcp.json.example). Добавляйте `CONF_DOC_CONFIGURATION` в `env` только если на сервере несколько конфигураций.
 
 После подключения агент получит tools `conf_doc_search`, `conf_doc_get_object`, `conf_doc_get_object_chunk` и др. Workflow: skill [conf-doc-search](skills/conf-doc-search/SKILL.md).
 
@@ -101,8 +112,16 @@ pip install -e ".[embeddings,dev]"
 
 Скопируйте пример и укажите каталоги:
 
-```bash
+Windows:
+
+```powershell
 copy config.example.yaml config.yaml
+```
+
+Linux/macOS:
+
+```bash
+cp config.example.yaml config.yaml
 ```
 
 ```yaml

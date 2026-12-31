@@ -141,7 +141,7 @@ Legacy (`POST /reindex`) по-прежнему работает, но устар
 
 ```powershell
 .\.venv\Scripts\activate
-pip install -e ".[embeddings,mcp]"
+pip install -e ".[mcp]"
 ```
 
 Перезапустите Cursor (MCP подхватывается при старте IDE).
@@ -172,7 +172,7 @@ conf-doc mcp
 [ ] docker compose up -d
 [ ] curl http://localhost:8050/health
 [ ] docker compose run --rm conf-doc index
-[ ] (при смене mcp/) pip install -e ".[embeddings,mcp]" + перезапуск Cursor
+[ ] (при смене mcp/) pip install -e ".[mcp]" + перезапуск Cursor
 [ ] docker compose run --rm conf-doc search "тестовый запрос"
 [ ] docker compose logs -f conf-doc   — нет ошибок при старте
 ```
