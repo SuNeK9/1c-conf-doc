@@ -7,7 +7,15 @@
 		</v8:item>
 	</Title>
 	<AutoTitle>false</AutoTitle>
-	<AutoCommandBar name="ФормаКоманднаяПанель" id="-1"/>
+	<AutoCommandBar name="ФормаКоманднаяПанель" id="-1">
+		<ChildItems>
+			<Button name="ФормаПровести" id="31">
+				<Type>CommandBarButton</Type>
+				<CommandName>Form.StandardCommand.Post</CommandName>
+				<ExtendedTooltip name="ФормаПровестиРасширеннаяПодсказка" id="32"/>
+			</Button>
+		</ChildItems>
+	</AutoCommandBar>
 	<Events>
 		<Event name="OnCreateAtServer">ПриСозданииНаСервере</Event>
 	</Events>
@@ -125,6 +133,19 @@
 				<v8:Type>cfg:CatalogObject.Номенклатура</v8:Type>
 			</Type>
 			<MainAttribute>true</MainAttribute>
+			<AdditionalColumns table="Объект.Товары">
+				<Column name="Остаток" id="1">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Остаток</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>xs:decimal</v8:Type>
+					</Type>
+				</Column>
+			</AdditionalColumns>
 		</Attribute>
 		<Attribute name="ОстаткиТоваров" id="2">
 			<Title>

@@ -90,6 +90,45 @@ def test_get_element_table_attribute() -> None:
     assert index.get_element("ОстаткиТоваровСтрокаПоиска") is None
 
 
+def test_command_bar_buttons_are_indexed() -> None:
+    index = parse_form(FORM_XML)
+
+    form_button = index.get_element("ФормаПровести")
+    assert form_button is not None
+    assert form_button["kind"] == "Button"
+    assert form_button["parent"] == ""
+    assert index.get_element("ФормаКоманднаяПанель") is None
+
+    table_button = index.get_element("ОстаткиТоваровОбновить")
+    assert table_button is not None
+    assert table_button["kind"] == "Button"
+    assert table_button["parent"] == "ОстаткиТоваров"
+    assert index.get_element("ОстаткиТоваровКоманднаяПанель") is None
+
+    table = index.get_table("ОстаткиТоваров")
+    assert table is not None
+    column_names = {col["name"] for col in table["columns"]}
+    assert "ОстаткиТоваровСклад" in column_names
+    assert "ОстаткиТоваровКоличество" in column_names
+    assert "ОстаткиТоваровОбновить" not in column_names
+
+
+def test_additional_columns_on_main_attribute() -> None:
+    index = parse_form(FORM_XML)
+    attribute = index.get_attribute("Объект")
+    assert attribute is not None
+    extra = next(col for col in attribute["columns"] if col["name"] == "Остаток")
+    assert extra["title"] == "Остаток"
+    assert extra["type"] == "xs:decimal"
+    assert extra.get("table") == "Объект.Товары"
+
+    stock = index.get_attribute("ОстаткиТоваров")
+    assert stock is not None
+    stock_names = {col["name"] for col in stock["columns"]}
+    assert "Склад" in stock_names
+    assert "Количество" in stock_names
+
+
 @pytest.mark.parametrize(
     ("object_name", "form_name"),
     [
