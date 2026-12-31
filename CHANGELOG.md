@@ -11,6 +11,7 @@
 
 ### Added
 
+- `SECURITY.md`: политика поддерживаемых версий и Private vulnerability reporting.
 - HTTP API и MCP (`conf_doc_get_object_fields`, `conf_doc_list_forms`, `conf_doc_get_form` и связанные tools): пошаговое углубление в структуру объектов и управляемые формы; парсинг Form.xml из слота выгрузки по запросу без отдельной переиндексации.
 - API `GET /import-roots` — список разрешённых каталогов для привязки пути к выгрузке.
 - Карточка конфигурации: поля `import_source_path` и `import_source_ok` для статуса привязки `.import_source`.
