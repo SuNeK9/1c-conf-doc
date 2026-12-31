@@ -124,6 +124,10 @@ CLI:
 ```bash
 conf-doc index --configuration БухгалтерияПредприятия --skip-embeddings
 conf-doc embed --configuration БухгалтерияПредприятия
+
+# Индексация по пути: имя из Configuration.xml (хранилище не обязательно)
+conf-doc index --source /path/to/export --skip-embeddings
+conf-doc index --source /path/to/export --configuration БухгалтерияПредприятия --skip-embeddings
 ```
 
 ---
@@ -221,6 +225,10 @@ import_roots:
 ```bash
 # Метаданные из хранилища
 conf-doc index --configuration Имя --skip-embeddings
+
+# Метаданные из каталога выгрузки (имя из Configuration.xml)
+conf-doc index --source /path/to/export --skip-embeddings
+conf-doc index --source /path/to/export --configuration Имя --skip-embeddings
 
 # Эмбеддинги
 conf-doc embed --configuration Имя
